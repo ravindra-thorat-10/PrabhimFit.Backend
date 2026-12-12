@@ -14,6 +14,8 @@ public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findByEmail(String email);
 
+    Optional<User> findFirstByVerificationOtp(String verificationOtp);
+
     boolean existsByEmail(String email);
 
     List<User> findByStaffTrueOrDesignationNotNullOrderByFirstNameAsc();

@@ -1,25 +1,29 @@
 package com.example.prabhim.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class ResetPasswordRequest {
 
-    @NotBlank(message = "Email is required")
     @Email(message = "Email should be valid")
     private String email;
 
     @NotBlank(message = "OTP is required")
+    @JsonAlias({"otp", "token", "code"})
     private String otp;
 
     @NotBlank(message = "New password is required")
     @JsonProperty("new_password")
+    @JsonAlias({"new_password", "newPassword", "password"})
     private String newPassword;
 
-    @NotBlank(message = "Confirm password is required")
     @JsonProperty("confirm_password")
+    @JsonAlias({"confirm_password", "confirmPassword", "password_confirm"})
     private String confirmPassword;
 
     public ResetPasswordRequest() {

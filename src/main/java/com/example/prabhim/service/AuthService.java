@@ -218,20 +218,29 @@ public class AuthService {
         sessionRepository.deleteByUserId(userId);
     }
 
+    @Transactional
     public void resetPassword(ResetPasswordRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new UserNotFoundException("User not found"));
+        String otp = request.getOtp().trim();
+        User user;
+        if (request.getEmail() != null && !request.getEmail().isBlank()) {
+            user = userRepository.findByEmail(request.getEmail().trim())
+                    .orElseThrow(() -> new UserNotFoundException("User not found"));
+        } else {
+            user = userRepository.findFirstByVerificationOtp(otp)
+                    .orElseThrow(() -> new InvalidOtpException("Invalid OTP"));
+        }
 
         if (user.getVerificationOtp() == null) {
             throw new InvalidOtpException("OTP not found");
         }
-        if (!user.getVerificationOtp().equals(request.getOtp())) {
+        if (!user.getVerificationOtp().equals(otp)) {
             throw new InvalidOtpException("Invalid OTP");
         }
         if (user.getOtpExpiry() == null || user.getOtpExpiry().isBefore(LocalDateTime.now())) {
             throw new OtpExpiredException("OTP has expired");
         }
-        if (!request.getNewPassword().equals(request.getConfirmPassword())) {
+        if (request.getConfirmPassword() != null && !request.getConfirmPassword().isBlank()
+                && !request.getNewPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("Passwords do not match");
         }
 
