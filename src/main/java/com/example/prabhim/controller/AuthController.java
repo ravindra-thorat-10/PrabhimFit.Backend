@@ -22,6 +22,7 @@ import com.example.prabhim.dto.LogoutRequest;
 import com.example.prabhim.dto.RefreshTokenRequest;
 import com.example.prabhim.dto.RegisterRequest;
 import com.example.prabhim.dto.ResendOtpRequest;
+import com.example.prabhim.dto.ResetPasswordRequest;
 import com.example.prabhim.dto.SessionResponse;
 import com.example.prabhim.dto.TokenRefreshResponse;
 import com.example.prabhim.dto.UserResponse;
@@ -71,6 +72,14 @@ public class AuthController {
         authService.resendOtp(request);
         return ResponseEntity.ok(
                 ApiResponse.success("Verification OTP sent to your email.")
+        );
+    }
+
+    @PostMapping({"/reset-password", "/reset-password/"})
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(
+                ApiResponse.success("Password has been reset successfully.")
         );
     }
 
