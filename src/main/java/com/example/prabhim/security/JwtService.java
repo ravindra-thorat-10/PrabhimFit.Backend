@@ -27,9 +27,13 @@ public class JwtService {
     private final long refreshTokenValidity = 7 * 24 * 60 * 60 * 1000L; // 7 days
 
     public JwtService(
-            @Value("${jwt.secret:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}") String secret,
+            @Value("${jwt.secret:}") String secret,
             SessionRepository sessionRepository) {
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        if (secret == null || secret.isBlank()) {
+            this.key = Keys.secretKeyFor(SignatureAlgorithm.HS256);
+        } else {
+            this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        }
         this.sessionRepository = sessionRepository;
     }
 
