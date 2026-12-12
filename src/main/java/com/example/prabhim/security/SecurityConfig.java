@@ -95,8 +95,6 @@ public class SecurityConfig {
                                 "/api/v1/members/**",
                                 "/api/v1/member",
                                 "/api/v1/member/**",
-                                "/api/v1/leads",
-                                "/api/v1/leads/**",
                                 "/api/v1/membership-plans/**",
                                 "/api/v1/plans/**",
                                 "/api/v1/memberships/**",
