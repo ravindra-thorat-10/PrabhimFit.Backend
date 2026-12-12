@@ -43,7 +43,8 @@ public class LeadSpecification {
                 Predicate staffMatch = cb.like(cb.lower(cb.coalesce(root.get("assignedStaff"), "")), pattern);
                 Predicate addressMatch = cb.like(cb.lower(cb.coalesce(root.get("address"), "")), pattern);
 
-                predicates.add(cb.or(nameMatch, phoneMatch, emailMatch, goalMatch, planMatch, sourceMatch, actionMatch, staffMatch, addressMatch));
+                predicates.add(cb.or(nameMatch, phoneMatch, emailMatch, goalMatch, planMatch, sourceMatch, actionMatch,
+                        staffMatch, addressMatch));
             }
 
             // 3. Status filter with frontend alias support
@@ -52,19 +53,16 @@ public class LeadSpecification {
                 if ("NEW".equals(s) || "NEW_INQUIRY".equals(s)) {
                     predicates.add(cb.or(
                             cb.equal(cb.upper(root.get("status")), "NEW"),
-                            cb.equal(cb.upper(root.get("status")), "NEW_INQUIRY")
-                    ));
+                            cb.equal(cb.upper(root.get("status")), "NEW_INQUIRY")));
                 } else if ("FOLLOW_UP".equals(s) || "FOLLOWUP".equals(s)) {
                     predicates.add(cb.or(
                             cb.equal(cb.upper(root.get("status")), "FOLLOWUP_SCHEDULED"),
-                            cb.equal(cb.upper(root.get("status")), "CONTACTED")
-                    ));
+                            cb.equal(cb.upper(root.get("status")), "CONTACTED")));
                 } else if ("TRIAL".equals(s)) {
                     predicates.add(cb.or(
                             cb.equal(cb.upper(root.get("status")), "TRIAL_VISITED"),
                             cb.equal(root.get("trialCompleted"), true),
-                            cb.like(cb.lower(cb.coalesce(root.get("nextAction"), "")), "%trial%")
-                    ));
+                            cb.like(cb.lower(cb.coalesce(root.get("nextAction"), "")), "%trial%")));
                 } else {
                     predicates.add(cb.equal(cb.upper(root.get("status")), s));
                 }
@@ -82,7 +80,8 @@ public class LeadSpecification {
 
             // 6. Assigned Staff filter
             if (assignedStaff != null && !assignedStaff.trim().isEmpty() && !assignedStaff.equalsIgnoreCase("ALL")) {
-                predicates.add(cb.like(cb.lower(root.get("assignedStaff")), "%" + assignedStaff.trim().toLowerCase() + "%"));
+                predicates.add(
+                        cb.like(cb.lower(root.get("assignedStaff")), "%" + assignedStaff.trim().toLowerCase() + "%"));
             }
 
             // 7. Gender filter

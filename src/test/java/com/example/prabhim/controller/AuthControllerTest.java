@@ -280,6 +280,63 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.success", is(false)));
     }
 
+    @Test
+    @DisplayName("9. Reset Password API - Public access with password_reset OTP and frontend payload")
+    void testResetPasswordSuccess() throws Exception {
+        setupAndLoginUserWithTokens();
+
+        ResendOtpRequest otpReq = new ResendOtpRequest("user@example.com", "password_reset");
+        mockMvc.perform(post("/api/v1/auth/resend-otp/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(otpReq)))
+                .andExpect(status().isOk());
+
+        User user = userRepository.findByEmail("user@example.com").orElseThrow();
+        String resetOtp = user.getVerificationOtp();
+
+        Map<String, Object> resetPayload = Map.of(
+                "email", "user@example.com",
+                "otp", resetOtp,
+                "token", resetOtp,
+                "newPassword", "NewPassword123!",
+                "password", "NewPassword123!",
+                "password_confirm", "NewPassword123!"
+        );
+
+        mockMvc.perform(post("/api/v1/auth/reset-password/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(resetPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.message", is("Password has been reset successfully.")));
+
+        LoginRequest newLoginReq = new LoginRequest("user@example.com", "NewPassword123!");
+        mockMvc.perform(post("/api/v1/auth/login/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(newLoginReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)));
+    }
+
+    @Test
+    @DisplayName("9b. Reset Password API - Invalid OTP returns 400")
+    void testResetPasswordInvalidOtp() throws Exception {
+        setupAndLoginUserWithTokens();
+
+        Map<String, Object> resetPayload = Map.of(
+                "email", "user@example.com",
+                "otp", "000000",
+                "new_password", "NewPassword123!",
+                "confirm_password", "NewPassword123!"
+        );
+
+        mockMvc.perform(post("/api/v1/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(resetPayload)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
     private String setupAndLoginUser() throws Exception {
         return setupAndLoginUserWithTokens().get("refresh");
     }
