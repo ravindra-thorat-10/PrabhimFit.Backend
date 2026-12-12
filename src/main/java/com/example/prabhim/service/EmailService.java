@@ -18,10 +18,17 @@ import jakarta.mail.internet.MimeMessage;
 public class EmailService {
 
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
+    private static final String UNVERIFIED_FALLBACK_SENDER = "noreply@fit.prabhimtechnologies.in";
 
     private final JavaMailSender mailSender;
 
-    @Value("${app.mail.from-email:noreply@fit.prabhimtechnologies.in}")
+    @Value("${spring.mail.host:}")
+    private String smtpHost;
+
+    @Value("${spring.mail.username:}")
+    private String smtpUsername;
+
+    @Value("${app.mail.from-email:${spring.mail.username:}}")
     private String fromEmail;
 
     @Value("${app.mail.from-name:PrabhimFit}")
@@ -50,8 +57,8 @@ public class EmailService {
                 purpose, otp
         );
 
-        log.info("Dispatching OTP [{}] to email [{}] for purpose [{}]", otp, toEmail, purpose);
-        sendHtmlEmail(toEmail, subject, htmlBody, plainTextFallback, otp);
+        log.info("Dispatching OTP email to [{}] for purpose [{}]", toEmail, purpose);
+        sendHtmlEmail(toEmail, subject, htmlBody, plainTextFallback);
     }
 
     /**
@@ -66,16 +73,18 @@ public class EmailService {
                 firstName != null ? firstName : "Member"
         );
 
-        sendHtmlEmail(toEmail, subject, htmlBody, plainText, null);
+        sendHtmlEmail(toEmail, subject, htmlBody, plainText);
     }
 
     /**
      * Generic asynchronous HTML email sender.
      */
     @Async
-    public void sendHtmlEmail(String toEmail, String subject, String htmlBody, String plainTextFallback, String debugOtp) {
-        if (mailSender == null) {
-            log.warn("JavaMailSender is not configured. Email to [{}] with subject [{}] was skipped. (OTP: {})", toEmail, subject, debugOtp);
+    public void sendHtmlEmail(String toEmail, String subject, String htmlBody, String plainTextFallback) {
+        String senderAddress = resolveSenderAddress();
+        if (mailSender == null || smtpHost == null || smtpHost.isBlank() || senderAddress == null) {
+            log.warn("Email delivery skipped (SMTP host or authorized sender mailbox is not configured) for [{}] with subject [{}]",
+                    toEmail, subject);
             return;
         }
 
@@ -83,7 +92,11 @@ public class EmailService {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-            helper.setFrom(fromEmail, fromName);
+            if (fromName != null && !fromName.isBlank()) {
+                helper.setFrom(senderAddress, fromName.trim());
+            } else {
+                helper.setFrom(senderAddress);
+            }
             helper.setTo(toEmail);
             helper.setSubject(subject);
             helper.setText(plainTextFallback, htmlBody);
@@ -91,10 +104,25 @@ public class EmailService {
             mailSender.send(message);
             log.info("Email successfully dispatched via SMTP to [{}] with subject [{}]", toEmail, subject);
         } catch (MessagingException | UnsupportedEncodingException e) {
-            log.error("Failed to send SMTP email to {}: {}. (Debug OTP: {})", toEmail, e.getMessage(), debugOtp);
+            log.error("Failed to send SMTP email to [{}]: {}", toEmail, e.getMessage());
         } catch (Exception e) {
-            log.error("Unexpected error during SMTP email delivery to {}: {}. (Debug OTP: {})", toEmail, e.getMessage(), debugOtp);
+            log.error("Unexpected error during SMTP email delivery to [{}]: {}", toEmail, e.getMessage());
         }
+    }
+
+    /**
+     * Resolve an authorized sender address, preferring explicit configuration and falling back
+     * to the authenticated SMTP username rather than an unverified placeholder address.
+     */
+    String resolveSenderAddress() {
+        if (fromEmail != null && !fromEmail.isBlank()
+                && !UNVERIFIED_FALLBACK_SENDER.equalsIgnoreCase(fromEmail.trim())) {
+            return fromEmail.trim();
+        }
+        if (smtpUsername != null && !smtpUsername.isBlank()) {
+            return smtpUsername.trim();
+        }
+        return null;
     }
 
     private String buildOtpEmailTemplate(String title, String description, String otp) {
