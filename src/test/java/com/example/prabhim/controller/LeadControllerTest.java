@@ -476,10 +476,23 @@ class LeadControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success", is(false)));
 
+        mockMvc.perform(get("/api/v1/leads/"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success", is(false)));
+
+        mockMvc.perform(get("/api/v1/leads/stats"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success", is(false)));
+
+        mockMvc.perform(get("/api/v1/leads/" + UUID.randomUUID()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success", is(false)));
+
         mockMvc.perform(post("/api/v1/leads")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(buildSampleLeadRequest())))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success", is(false)));
     }
 
     @Test
