@@ -5,8 +5,10 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
+import com.example.prabhim.dto.DtoParsingUtils;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -76,6 +78,10 @@ public class AttendanceMarkRequest {
         if (checkInTime == null || checkInTime.trim().isEmpty()) {
             return LocalDateTime.now();
         }
+        LocalDateTime fullDt = DtoParsingUtils.parseLocalDateTime(checkInTime);
+        if (fullDt != null && checkInTime.contains("T")) {
+            return fullDt;
+        }
         LocalTime time = parseTimeString(checkInTime.trim());
         return time != null ? LocalDateTime.of(date, time) : LocalDateTime.now();
     }
@@ -83,6 +89,10 @@ public class AttendanceMarkRequest {
     public LocalDateTime resolveCheckOutTime(LocalDate date) {
         if (checkOutTime == null || checkOutTime.trim().isEmpty()) {
             return null;
+        }
+        LocalDateTime fullDt = DtoParsingUtils.parseLocalDateTime(checkOutTime);
+        if (fullDt != null && checkOutTime.contains("T")) {
+            return fullDt;
         }
         LocalTime time = parseTimeString(checkOutTime.trim());
         return time != null ? LocalDateTime.of(date, time) : null;
@@ -92,7 +102,6 @@ public class AttendanceMarkRequest {
         String clean = s.trim().toUpperCase(Locale.ROOT);
         try {
             if (clean.contains("AM") || clean.contains("PM")) {
-                // e.g. "07:14 PM" or "7:14 PM"
                 clean = clean.replace("  ", " ");
                 try {
                     return LocalTime.parse(clean, DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH));
@@ -100,7 +109,9 @@ public class AttendanceMarkRequest {
                     return LocalTime.parse(clean, DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH));
                 }
             } else if (clean.contains(":")) {
-                // e.g. "19:14" or "07:14"
+                if (clean.length() >= 8) {
+                    return LocalTime.parse(clean.substring(0, 8), DateTimeFormatter.ofPattern("HH:mm:ss"));
+                }
                 return LocalTime.parse(clean, DateTimeFormatter.ofPattern("HH:mm"));
             }
         } catch (Exception ignored) {
@@ -112,8 +123,31 @@ public class AttendanceMarkRequest {
         return memberId;
     }
 
-    public void setMemberId(UUID memberId) {
-        this.memberId = memberId;
+    public void setMemberId(Object memberId) {
+        UUID parsed = DtoParsingUtils.parseUuid(memberId);
+        if (parsed != null) {
+            this.memberId = parsed;
+        } else if (memberId instanceof String s && !s.trim().isEmpty() && this.memberIdStr == null) {
+            this.memberIdStr = s.trim();
+        }
+    }
+
+    public void setMember(Object member) {
+        if (member instanceof Map<?, ?> map) {
+            if (this.memberId == null) {
+                Object idObj = map.get("id") != null ? map.get("id") : map.get("_id");
+                setMemberId(idObj);
+            }
+            if ((this.memberCode == null || this.memberCode.trim().isEmpty()) && map.get("memberCode") != null) {
+                this.memberCode = String.valueOf(map.get("memberCode")).trim();
+            }
+            if ((this.memberName == null || this.memberName.trim().isEmpty())) {
+                Object fn = map.get("fullName") != null ? map.get("fullName") : map.get("name");
+                if (fn != null) {
+                    this.memberName = String.valueOf(fn).trim();
+                }
+            }
+        }
     }
 
     public String getMemberIdStr() {
@@ -144,8 +178,8 @@ public class AttendanceMarkRequest {
         return sessionDate;
     }
 
-    public void setSessionDate(LocalDate sessionDate) {
-        this.sessionDate = sessionDate;
+    public void setSessionDate(Object sessionDate) {
+        this.sessionDate = DtoParsingUtils.parseLocalDate(sessionDate);
     }
 
     public String getSessionDateStr() {

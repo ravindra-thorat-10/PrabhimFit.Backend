@@ -2,6 +2,8 @@ package com.example.prabhim.controller;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -30,8 +32,12 @@ import com.example.prabhim.dto.LoginRequest;
 import com.example.prabhim.dto.RegisterRequest;
 import com.example.prabhim.dto.trainer.TrainerCreateRequest;
 import com.example.prabhim.dto.trainer.TrainerUpdateRequest;
+import com.example.prabhim.entity.DietPlan;
+import com.example.prabhim.entity.Trainer;
 import com.example.prabhim.entity.User;
+import com.example.prabhim.entity.WorkoutRoutine;
 import com.example.prabhim.repository.AttendanceRepository;
+import com.example.prabhim.repository.DietPlanRepository;
 import com.example.prabhim.repository.MemberActivityLogRepository;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.MembershipPlanRepository;
@@ -40,6 +46,7 @@ import com.example.prabhim.repository.PaymentRepository;
 import com.example.prabhim.repository.SessionRepository;
 import com.example.prabhim.repository.TrainerRepository;
 import com.example.prabhim.repository.UserRepository;
+import com.example.prabhim.repository.WorkoutRoutineRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -81,6 +88,12 @@ class TrainerControllerTest {
     @Autowired
     private TrainerRepository trainerRepository;
 
+    @Autowired
+    private DietPlanRepository dietPlanRepository;
+
+    @Autowired
+    private WorkoutRoutineRepository workoutRoutineRepository;
+
     private String authToken;
 
     @BeforeEach
@@ -94,6 +107,8 @@ class TrainerControllerTest {
         membershipRepository.deleteAll();
         paymentRepository.deleteAll();
         memberActivityLogRepository.deleteAll();
+        dietPlanRepository.deleteAll();
+        workoutRoutineRepository.deleteAll();
         memberRepository.deleteAll();
         membershipPlanRepository.deleteAll();
         trainerRepository.deleteAll();
@@ -301,5 +316,71 @@ class TrainerControllerTest {
                         .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)));
+    }
+
+    @Test
+    @DisplayName("7. Flexible Payloads, _id Alias, and Delete With Linked Diet/Workout Plans")
+    void testFlexiblePayloadsAndSafeDelete() throws Exception {
+        Map<String, Object> createPayload = new LinkedHashMap<>();
+        createPayload.put("name", "Sneha M");
+        createPayload.put("email", " sneha.coach@example.com ");
+        createPayload.put("phone", "9876543210");
+        createPayload.put("specialization", "Weight Loss & Conditioning");
+        createPayload.put("experience", "3 Years");
+        createPayload.put("monthlySalary", "");
+        createPayload.put("salary", "42000");
+        createPayload.put("availability", "Morning Shift (06:00 - 14:00)");
+        createPayload.put("joiningDate", "");
+        createPayload.put("status", "ACTIVE");
+
+        MvcResult createResult = mockMvc.perform(post("/api/v1/trainers")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.id", notNullValue()))
+                .andExpect(jsonPath("$.data._id", notNullValue()))
+                .andReturn();
+
+        JsonNode createdJson = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        String trainerId = createdJson.path("data").path("id").asText();
+        String underscoreId = createdJson.path("data").path("_id").asText();
+        org.junit.jupiter.api.Assertions.assertEquals(trainerId, underscoreId);
+
+        Map<String, Object> updatePayload = new LinkedHashMap<>();
+        updatePayload.put("fullName", "Sneha Malhotra");
+        updatePayload.put("monthlySalary", "45000");
+        updatePayload.put("joiningDate", "16-12-2026");
+        updatePayload.put("status", "ACTIVE");
+
+        mockMvc.perform(put("/api/v1/trainers/" + underscoreId)
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updatePayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.fullName", is("Sneha Malhotra")))
+                .andExpect(jsonPath("$.data._id", is(trainerId)));
+
+        Trainer trainer = trainerRepository.findById(UUID.fromString(trainerId)).orElseThrow();
+        DietPlan dietPlan = new DietPlan();
+        dietPlan.setTrainer(trainer);
+        dietPlan.setPlanName("Fat Loss Plan");
+        dietPlanRepository.save(dietPlan);
+
+        WorkoutRoutine routine = new WorkoutRoutine();
+        routine.setTrainer(trainer);
+        routine.setName("Morning Conditioning");
+        workoutRoutineRepository.save(routine);
+
+        mockMvc.perform(delete("/api/v1/trainers/" + underscoreId)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)));
+
+        mockMvc.perform(get("/api/v1/trainers/" + trainerId)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isNotFound());
     }
 }

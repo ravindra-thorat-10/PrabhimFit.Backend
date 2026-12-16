@@ -20,7 +20,7 @@ public class AssignTrainerRequest {
         return trainerId;
     }
 
-    public void setTrainerId(UUID trainerId) {
-        this.trainerId = trainerId;
+    public void setTrainerId(Object trainerId) {
+        this.trainerId = MemberPayloadParser.parseUuid(trainerId);
     }
 }

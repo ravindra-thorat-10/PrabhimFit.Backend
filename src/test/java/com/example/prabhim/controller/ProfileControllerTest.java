@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import org.junit.jupiter.api.BeforeEach;
@@ -325,6 +326,22 @@ class ProfileControllerTest {
         mockMvc.perform(get("/api/v1/profile"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success", is(false)));
+
+        mockMvc.perform(get("/api/v1/profile/presets"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success", is(false)));
+    }
+
+    @Test
+    @DisplayName("11. GET /api/v1/profile/presets returns preset avatar URLs")
+    void testGetProfilePresets() throws Exception {
+        String accessToken = createAndLoginUser("presets@prabhimfit.com", "PresetPass123!", "Preset", "User");
+
+        mockMvc.perform(get("/api/v1/profile/presets")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data", hasSize(6)));
     }
 
     private String createAndLoginUser(String email, String password, String firstName, String lastName) throws Exception {

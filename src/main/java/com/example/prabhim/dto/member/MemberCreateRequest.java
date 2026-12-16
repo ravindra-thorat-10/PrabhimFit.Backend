@@ -118,16 +118,19 @@ public class MemberCreateRequest {
         return dateOfBirth;
     }
 
-    public void setDateOfBirth(LocalDate dateOfBirth) {
-        this.dateOfBirth = dateOfBirth;
+    public void setDateOfBirth(Object dateOfBirth) {
+        LocalDate parsed = MemberPayloadParser.parseLocalDate(dateOfBirth);
+        if (parsed != null || this.dateOfBirth == null) {
+            this.dateOfBirth = parsed;
+        }
     }
 
     public Gender getGender() {
         return gender;
     }
 
-    public void setGender(Gender gender) {
-        this.gender = gender;
+    public void setGender(Object gender) {
+        this.gender = MemberPayloadParser.parseGender(gender);
     }
 
     public String getAddress() {
@@ -161,16 +164,16 @@ public class MemberCreateRequest {
         return joinDate;
     }
 
-    public void setJoinDate(LocalDate joinDate) {
-        this.joinDate = joinDate;
+    public void setJoinDate(Object joinDate) {
+        this.joinDate = MemberPayloadParser.parseLocalDate(joinDate);
     }
 
     public MemberStatus getStatus() {
         return status;
     }
 
-    public void setStatus(MemberStatus status) {
-        this.status = status;
+    public void setStatus(Object status) {
+        this.status = MemberPayloadParser.parseMemberStatus(status);
     }
 
     public String getProfileImage() {
@@ -185,8 +188,11 @@ public class MemberCreateRequest {
         return trainerId;
     }
 
-    public void setTrainerId(UUID trainerId) {
-        this.trainerId = trainerId;
+    public void setTrainerId(Object trainerId) {
+        UUID parsed = MemberPayloadParser.parseUuid(trainerId);
+        if (parsed != null) {
+            this.trainerId = parsed;
+        }
     }
 
     public String getPlanName() {
@@ -209,48 +215,57 @@ public class MemberCreateRequest {
         return planDurationMonths;
     }
 
-    public void setPlanDurationMonths(Integer planDurationMonths) {
-        this.planDurationMonths = planDurationMonths;
+    public void setPlanDurationMonths(Object planDurationMonths) {
+        Integer parsed = MemberPayloadParser.parseInteger(planDurationMonths);
+        if (parsed != null || this.planDurationMonths == null) {
+            this.planDurationMonths = parsed;
+        }
     }
 
     public BigDecimal getPlanPrice() {
         return planPrice;
     }
 
-    public void setPlanPrice(BigDecimal planPrice) {
-        this.planPrice = planPrice;
+    public void setPlanPrice(Object planPrice) {
+        BigDecimal parsed = MemberPayloadParser.parseBigDecimal(planPrice);
+        if (parsed != null || this.planPrice == null) {
+            this.planPrice = parsed;
+        }
     }
 
     public LocalDate getStartDate() {
         return startDate;
     }
 
-    public void setStartDate(LocalDate startDate) {
-        this.startDate = startDate;
+    public void setStartDate(Object startDate) {
+        this.startDate = MemberPayloadParser.parseLocalDate(startDate);
     }
 
     public LocalDate getEndDate() {
         return endDate;
     }
 
-    public void setEndDate(LocalDate endDate) {
-        this.endDate = endDate;
+    public void setEndDate(Object endDate) {
+        this.endDate = MemberPayloadParser.parseLocalDate(endDate);
     }
 
     public Boolean getRecordPayment() {
         return recordPayment;
     }
 
-    public void setRecordPayment(Boolean recordPayment) {
-        this.recordPayment = recordPayment;
+    public void setRecordPayment(Object recordPayment) {
+        this.recordPayment = MemberPayloadParser.parseBoolean(recordPayment);
     }
 
     public BigDecimal getAmountReceived() {
         return amountReceived;
     }
 
-    public void setAmountReceived(BigDecimal amountReceived) {
-        this.amountReceived = amountReceived;
+    public void setAmountReceived(Object amountReceived) {
+        BigDecimal parsed = MemberPayloadParser.parseBigDecimal(amountReceived);
+        if (parsed != null || this.amountReceived == null) {
+            this.amountReceived = parsed;
+        }
     }
 
     public String getPaymentMethod() {
@@ -276,9 +291,9 @@ public class MemberCreateRequest {
         return dateOfBirth;
     }
 
-    public void setDob(LocalDate dob) {
+    public void setDob(Object dob) {
         if (this.dateOfBirth == null) {
-            this.dateOfBirth = dob;
+            this.dateOfBirth = MemberPayloadParser.parseLocalDate(dob);
         }
     }
 
@@ -286,9 +301,9 @@ public class MemberCreateRequest {
         return amountReceived;
     }
 
-    public void setPaidAmount(BigDecimal paidAmount) {
+    public void setPaidAmount(Object paidAmount) {
         if (this.amountReceived == null) {
-            this.amountReceived = paidAmount;
+            this.amountReceived = MemberPayloadParser.parseBigDecimal(paidAmount);
         }
     }
 
@@ -296,9 +311,9 @@ public class MemberCreateRequest {
         return planPrice;
     }
 
-    public void setPrice(BigDecimal price) {
+    public void setPrice(Object price) {
         if (this.planPrice == null) {
-            this.planPrice = price;
+            this.planPrice = MemberPayloadParser.parseBigDecimal(price);
         }
     }
 
@@ -306,20 +321,25 @@ public class MemberCreateRequest {
         return planDurationMonths;
     }
 
-    public void setDurationMonths(Integer durationMonths) {
+    public void setDurationMonths(Object durationMonths) {
         if (this.planDurationMonths == null) {
-            this.planDurationMonths = durationMonths;
+            this.planDurationMonths = MemberPayloadParser.parseInteger(durationMonths);
         }
     }
 
-    public void setEmergencyContact(java.util.Map<String, Object> contact) {
-        if (contact != null) {
-            if ((this.emergencyContactName == null || this.emergencyContactName.trim().isEmpty()) && contact.get("name") != null) {
-                this.emergencyContactName = String.valueOf(contact.get("name"));
-            }
-            if ((this.emergencyContactPhone == null || this.emergencyContactPhone.trim().isEmpty()) && contact.get("phone") != null) {
-                this.emergencyContactPhone = String.valueOf(contact.get("phone"));
-            }
+    public void setAssignedTrainer(Object trainer) {
+        if (this.trainerId == null) {
+            this.trainerId = MemberPayloadParser.parseUuid(trainer);
         }
+    }
+
+    public void setEmergencyContact(Object contact) {
+        MemberPayloadParser.extractEmergencyContact(
+                contact,
+                () -> this.emergencyContactName,
+                val -> this.emergencyContactName = val,
+                () -> this.emergencyContactPhone,
+                val -> this.emergencyContactPhone = val
+        );
     }
 }
