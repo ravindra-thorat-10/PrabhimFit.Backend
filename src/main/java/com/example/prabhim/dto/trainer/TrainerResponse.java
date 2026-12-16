@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import com.example.prabhim.entity.Trainer;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class TrainerResponse {
 
@@ -302,6 +303,7 @@ public class TrainerResponse {
         this.gymId = gymId;
     }
 
+    @JsonProperty("_id")
     public String get_id() {
         return id != null ? id.toString() : null;
     }

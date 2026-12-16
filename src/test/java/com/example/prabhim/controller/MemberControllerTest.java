@@ -9,6 +9,9 @@ import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -451,6 +454,82 @@ class MemberControllerTest {
                         .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", containsString("text/csv")));
+    }
+
+    @Test
+    @DisplayName("11. Frontend-Realistic Payloads on Create, Edit, and Patch (Enums, Strings, Blank Dates)")
+    void testFrontendCompatibleMemberPayloads() throws Exception {
+        Map<String, Object> createPayload = new LinkedHashMap<>();
+        createPayload.put("fullName", "Neha Sharma");
+        createPayload.put("email", "neha.frontend@example.com");
+        createPayload.put("phone", "3769392098");
+        createPayload.put("gender", "Female");
+        createPayload.put("status", "Active");
+        createPayload.put("dob", "");
+        createPayload.put("dateOfBirth", "");
+        createPayload.put("emergencyContact", "9876543210");
+        createPayload.put("assignedTrainer", "Floor Trainer");
+        createPayload.put("trainerId", "");
+        createPayload.put("planName", "Basic Fitness");
+        createPayload.put("planDurationMonths", "1");
+        createPayload.put("planPrice", "1500");
+        createPayload.put("startDate", "2026-12-16T00:00:00.000Z");
+        createPayload.put("endDate", "16-01-2027");
+        createPayload.put("recordPayment", "true");
+        createPayload.put("amountReceived", "1500");
+
+        MvcResult createResult = mockMvc.perform(post("/api/v1/members")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.gender", is("FEMALE")))
+                .andExpect(jsonPath("$.data.status", is("ACTIVE")))
+                .andExpect(jsonPath("$.data.emergencyContactPhone", is("9876543210")))
+                .andReturn();
+
+        JsonNode createdNode = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        String memberId = createdNode.path("data").path("id").asText();
+
+        Map<String, Object> updatePayload = new LinkedHashMap<>();
+        updatePayload.put("fullName", "Neha Verma");
+        updatePayload.put("email", "neha.frontend@example.com");
+        updatePayload.put("phone", "3769392098");
+        updatePayload.put("gender", "Female");
+        updatePayload.put("status", "Active");
+        updatePayload.put("dob", "");
+        updatePayload.put("dateOfBirth", "");
+        updatePayload.put("address", "Pune");
+        updatePayload.put("planName", "Basic Fitness");
+        updatePayload.put("assignedTrainer", Map.of("id", "", "name", "Floor Trainer"));
+        updatePayload.put("emergencyContact", Map.of("name", "Amit", "phone", "9123456780"));
+        updatePayload.put("startDate", "2026-12-16");
+        updatePayload.put("endDate", "16-01-2027");
+
+        mockMvc.perform(put("/api/v1/members/" + memberId + "/")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updatePayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.firstName", is("Neha")))
+                .andExpect(jsonPath("$.data.lastName", is("Verma")))
+                .andExpect(jsonPath("$.data.address", is("Pune")));
+
+        Map<String, Object> patchPayload = new LinkedHashMap<>();
+        patchPayload.put("gender", "Male");
+        patchPayload.put("status", "Inactive");
+        patchPayload.put("emergencyContact", "Rohit Sharma");
+
+        mockMvc.perform(patch("/api/v1/members/" + memberId + "/")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(patchPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.gender", is("MALE")))
+                .andExpect(jsonPath("$.data.status", is("INACTIVE")));
     }
 }
 

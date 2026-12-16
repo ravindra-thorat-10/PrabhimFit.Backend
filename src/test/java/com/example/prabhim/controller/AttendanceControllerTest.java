@@ -1,5 +1,7 @@
 package com.example.prabhim.controller;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -284,5 +286,49 @@ class AttendanceControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.checkedOut", is(true)));
+    }
+
+    @Test
+    @DisplayName("7. Frontend Payloads, Underscore Id Sync, and PUT Checkout / DELETE")
+    void testFrontendAttendanceSyncAndCheckout() throws Exception {
+        Map<String, Object> markPayload = new LinkedHashMap<>();
+        markPayload.put("memberCode", "FC-1002");
+        markPayload.put("memberName", "Neha Kulkarni");
+        markPayload.put("date", "2026-12-16");
+        markPayload.put("sessionDate", "");
+        markPayload.put("checkInTime", "19:56");
+        markPayload.put("checkOutTime", "");
+        markPayload.put("status", "PRESENT");
+        markPayload.put("notes", "Front Desk Check-In");
+
+        MvcResult createResult = mockMvc.perform(post("/api/v1/attendance/mark")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(markPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.id", notNullValue()))
+                .andExpect(jsonPath("$.data._id", notNullValue()))
+                .andExpect(jsonPath("$.data.memberName", is("Neha Kulkarni")))
+                .andReturn();
+
+        JsonNode created = objectMapper.readTree(createResult.getResponse().getContentAsString());
+        String serverId = created.path("data").path("id").asText();
+        String underscoreId = created.path("data").path("_id").asText();
+        org.junit.jupiter.api.Assertions.assertEquals(serverId, underscoreId);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/attendance/" + underscoreId)
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("checkOutTime", "20:15", "status", "CHECKED_OUT"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.status", is("CHECKED_OUT")))
+                .andExpect(jsonPath("$.data.checkedOut", is(true)));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/attendance/" + underscoreId)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)));
     }
 }

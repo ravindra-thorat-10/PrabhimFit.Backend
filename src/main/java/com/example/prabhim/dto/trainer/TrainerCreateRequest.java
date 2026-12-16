@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
+import com.example.prabhim.dto.DtoParsingUtils;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -171,7 +172,7 @@ public class TrainerCreateRequest {
     }
 
     public void setEmail(String email) {
-        this.email = email;
+        this.email = email != null ? email.trim() : null;
     }
 
     public String getEmailAddress() {
@@ -179,7 +180,7 @@ public class TrainerCreateRequest {
     }
 
     public void setEmailAddress(String emailAddress) {
-        this.emailAddress = emailAddress;
+        this.emailAddress = emailAddress != null ? emailAddress.trim() : null;
     }
 
     public String getPhone() {
@@ -218,8 +219,11 @@ public class TrainerCreateRequest {
         return monthlySalary;
     }
 
-    public void setMonthlySalary(BigDecimal monthlySalary) {
-        this.monthlySalary = monthlySalary;
+    public void setMonthlySalary(Object monthlySalary) {
+        BigDecimal parsed = DtoParsingUtils.parseBigDecimal(monthlySalary);
+        if (parsed != null || this.monthlySalary == null) {
+            this.monthlySalary = parsed;
+        }
     }
 
     public String getShift() {
@@ -242,8 +246,11 @@ public class TrainerCreateRequest {
         return joiningDate;
     }
 
-    public void setJoiningDate(LocalDate joiningDate) {
-        this.joiningDate = joiningDate;
+    public void setJoiningDate(Object joiningDate) {
+        LocalDate parsed = DtoParsingUtils.parseLocalDate(joiningDate);
+        if (parsed != null || this.joiningDate == null) {
+            this.joiningDate = parsed;
+        }
     }
 
     public String getJoiningDateStr() {
@@ -331,10 +338,11 @@ public class TrainerCreateRequest {
         return salary != null ? salary : monthlySalary;
     }
 
-    public void setSalary(BigDecimal salary) {
-        this.salary = salary;
-        if (this.monthlySalary == null) {
-            this.monthlySalary = salary;
+    public void setSalary(Object salary) {
+        BigDecimal parsed = DtoParsingUtils.parseBigDecimal(salary);
+        this.salary = parsed;
+        if (parsed != null && this.monthlySalary == null) {
+            this.monthlySalary = parsed;
         }
     }
 

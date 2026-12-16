@@ -4,13 +4,15 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import com.example.prabhim.dto.DtoParsingUtils;
 import com.example.prabhim.entity.enums.PaymentStatus;
 import com.fasterxml.jackson.annotation.JsonAlias;
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class PaymentRecordRequest {
 
     private UUID memberId;
@@ -38,7 +40,6 @@ public class PaymentRecordRequest {
     @JsonAlias({"paymentStatus"})
     private PaymentStatus status = PaymentStatus.PAID;
 
-    @JsonFormat(pattern = "yyyy-MM-dd[ HH:mm:ss]")
     @JsonAlias({"date", "transactionDate"})
     private LocalDateTime paymentDate;
 
@@ -55,8 +56,8 @@ public class PaymentRecordRequest {
         return memberId;
     }
 
-    public void setMemberId(UUID memberId) {
-        this.memberId = memberId;
+    public void setMemberId(Object memberId) {
+        this.memberId = DtoParsingUtils.parseUuid(memberId);
     }
 
     public String getMemberCode() {
@@ -79,8 +80,8 @@ public class PaymentRecordRequest {
         return membershipPlanId;
     }
 
-    public void setMembershipPlanId(UUID membershipPlanId) {
-        this.membershipPlanId = membershipPlanId;
+    public void setMembershipPlanId(Object membershipPlanId) {
+        this.membershipPlanId = DtoParsingUtils.parseUuid(membershipPlanId);
     }
 
     public String getPlanName() {
@@ -103,8 +104,8 @@ public class PaymentRecordRequest {
         return amount;
     }
 
-    public void setAmount(BigDecimal amount) {
-        this.amount = amount;
+    public void setAmount(Object amount) {
+        this.amount = DtoParsingUtils.parseBigDecimal(amount);
     }
 
     public String getPaymentMethod() {
@@ -119,16 +120,19 @@ public class PaymentRecordRequest {
         return status;
     }
 
-    public void setStatus(PaymentStatus status) {
-        this.status = status;
+    public void setStatus(Object status) {
+        PaymentStatus parsed = DtoParsingUtils.parseEnum(PaymentStatus.class, status);
+        if (parsed != null) {
+            this.status = parsed;
+        }
     }
 
     public LocalDateTime getPaymentDate() {
         return paymentDate;
     }
 
-    public void setPaymentDate(LocalDateTime paymentDate) {
-        this.paymentDate = paymentDate;
+    public void setPaymentDate(Object paymentDate) {
+        this.paymentDate = DtoParsingUtils.parseLocalDateTime(paymentDate);
     }
 
     public String getDescription() {

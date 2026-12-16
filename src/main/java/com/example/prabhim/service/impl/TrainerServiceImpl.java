@@ -17,12 +17,16 @@ import com.example.prabhim.dto.trainer.TrainerCreateRequest;
 import com.example.prabhim.dto.trainer.TrainerResponse;
 import com.example.prabhim.dto.trainer.TrainerStatsResponse;
 import com.example.prabhim.dto.trainer.TrainerUpdateRequest;
+import com.example.prabhim.entity.DietPlan;
 import com.example.prabhim.entity.Trainer;
+import com.example.prabhim.entity.WorkoutRoutine;
 import com.example.prabhim.exception.TrainerAlreadyExistsException;
 import com.example.prabhim.exception.TrainerNotFoundException;
+import com.example.prabhim.repository.DietPlanRepository;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.TrainerRepository;
 import com.example.prabhim.repository.UserRepository;
+import com.example.prabhim.repository.WorkoutRoutineRepository;
 import com.example.prabhim.service.TrainerService;
 
 import jakarta.annotation.PostConstruct;
@@ -34,14 +38,20 @@ public class TrainerServiceImpl implements TrainerService {
     private final TrainerRepository trainerRepository;
     private final MemberRepository memberRepository;
     private final UserRepository userRepository;
+    private final DietPlanRepository dietPlanRepository;
+    private final WorkoutRoutineRepository workoutRoutineRepository;
 
     public TrainerServiceImpl(
             TrainerRepository trainerRepository,
             MemberRepository memberRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository,
+            DietPlanRepository dietPlanRepository,
+            WorkoutRoutineRepository workoutRoutineRepository) {
         this.trainerRepository = trainerRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
+        this.dietPlanRepository = dietPlanRepository;
+        this.workoutRoutineRepository = workoutRoutineRepository;
     }
 
     @PostConstruct
@@ -243,6 +253,17 @@ public class TrainerServiceImpl implements TrainerService {
     public void deleteTrainer(UUID id) {
         Trainer trainer = trainerRepository.findById(id)
                 .orElseThrow(() -> new TrainerNotFoundException("Trainer not found with id: " + id));
+        // Detach trainer FK references before deleting so linked plans/routines don't trigger constraint failures
+        List<DietPlan> linkedDietPlans = dietPlanRepository.findByTrainerIdOrderByCreatedAtDesc(id);
+        if (!linkedDietPlans.isEmpty()) {
+            linkedDietPlans.forEach(plan -> plan.setTrainer(null));
+            dietPlanRepository.saveAll(linkedDietPlans);
+        }
+        List<WorkoutRoutine> linkedWorkouts = workoutRoutineRepository.findByTrainerIdOrderByCreatedAtDesc(id);
+        if (!linkedWorkouts.isEmpty()) {
+            linkedWorkouts.forEach(routine -> routine.setTrainer(null));
+            workoutRoutineRepository.saveAll(linkedWorkouts);
+        }
         trainerRepository.delete(trainer);
     }
 

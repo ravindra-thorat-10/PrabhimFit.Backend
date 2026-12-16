@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.Member;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class AttendanceResponse {
 
@@ -49,7 +50,8 @@ public class AttendanceResponse {
         if (att.getMember() != null) {
             Member m = att.getMember();
             resp.setMemberId(m.getId());
-            String fullName = m.getFirstName() + " " + (m.getLastName() != null ? m.getLastName() : "").trim();
+            String fullName = ((m.getFirstName() != null ? m.getFirstName() : "") + " "
+                    + (m.getLastName() != null ? m.getLastName() : "")).trim();
             resp.setMemberName(fullName);
             resp.setMemberCode(m.getMemberCode());
             resp.setMemberAvatar(m.getAvatar());
@@ -347,5 +349,10 @@ public class AttendanceResponse {
 
     public void setGymId(String gymId) {
         this.gymId = gymId;
+    }
+
+    @JsonProperty("_id")
+    public String get_id() {
+        return id != null ? id.toString() : null;
     }
 }
