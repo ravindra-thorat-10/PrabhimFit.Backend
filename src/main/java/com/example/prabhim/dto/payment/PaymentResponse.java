@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import com.example.prabhim.entity.Payment;
 import com.example.prabhim.entity.enums.PaymentStatus;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class PaymentResponse {
 
@@ -230,5 +231,10 @@ public class PaymentResponse {
 
     public void setUpdatedAt(LocalDateTime updatedAt) {
         this.updatedAt = updatedAt;
+    }
+
+    @JsonProperty("_id")
+    public String get_id() {
+        return id != null ? id.toString() : null;
     }
 }

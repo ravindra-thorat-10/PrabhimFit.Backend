@@ -1,5 +1,6 @@
 package com.example.prabhim.controller;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,6 +28,15 @@ import jakarta.validation.Valid;
 @RequestMapping({"/api/v1/profile", "/api/profile"})
 @CrossOrigin(origins = "*")
 public class ProfileController {
+
+    private static final List<String> PRESET_AVATARS = List.of(
+            "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+            "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80",
+            "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80",
+            "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80",
+            "https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80",
+            "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80"
+    );
 
     private final ProfileService profileService;
 
@@ -86,6 +96,11 @@ public class ProfileController {
         String avatar = payload.getOrDefault("avatar", payload.getOrDefault("profileImage", payload.get("photo")));
         ProfileResponse response = profileService.updateAvatar(userId, avatar, request);
         return ResponseEntity.ok(ApiResponse.success("Profile avatar updated successfully.", response));
+    }
+
+    @GetMapping({"/presets", "/presets/"})
+    public ResponseEntity<ApiResponse<List<String>>> getPresetAvatars() {
+        return ResponseEntity.ok(ApiResponse.success("Preset avatars retrieved successfully.", PRESET_AVATARS));
     }
 
     @PostMapping({"/logo", "/logo/"})

@@ -103,16 +103,19 @@ public class MemberUpdateRequest {
         return dateOfBirth;
     }
 
-    public void setDateOfBirth(LocalDate dateOfBirth) {
-        this.dateOfBirth = dateOfBirth;
+    public void setDateOfBirth(Object dateOfBirth) {
+        LocalDate parsed = MemberPayloadParser.parseLocalDate(dateOfBirth);
+        if (parsed != null || this.dateOfBirth == null) {
+            this.dateOfBirth = parsed;
+        }
     }
 
     public Gender getGender() {
         return gender;
     }
 
-    public void setGender(Gender gender) {
-        this.gender = gender;
+    public void setGender(Object gender) {
+        this.gender = MemberPayloadParser.parseGender(gender);
     }
 
     public String getAddress() {
@@ -143,16 +146,16 @@ public class MemberUpdateRequest {
         return joinDate;
     }
 
-    public void setJoinDate(LocalDate joinDate) {
-        this.joinDate = joinDate;
+    public void setJoinDate(Object joinDate) {
+        this.joinDate = MemberPayloadParser.parseLocalDate(joinDate);
     }
 
     public MemberStatus getStatus() {
         return status;
     }
 
-    public void setStatus(MemberStatus status) {
-        this.status = status;
+    public void setStatus(Object status) {
+        this.status = MemberPayloadParser.parseMemberStatus(status);
     }
 
     public String getProfileImage() {
@@ -167,8 +170,11 @@ public class MemberUpdateRequest {
         return trainerId;
     }
 
-    public void setTrainerId(UUID trainerId) {
-        this.trainerId = trainerId;
+    public void setTrainerId(Object trainerId) {
+        UUID parsed = MemberPayloadParser.parseUuid(trainerId);
+        if (parsed != null) {
+            this.trainerId = parsed;
+        }
     }
 
     public String getPlanName() {
@@ -183,16 +189,16 @@ public class MemberUpdateRequest {
         return startDate;
     }
 
-    public void setStartDate(LocalDate startDate) {
-        this.startDate = startDate;
+    public void setStartDate(Object startDate) {
+        this.startDate = MemberPayloadParser.parseLocalDate(startDate);
     }
 
     public LocalDate getEndDate() {
         return endDate;
     }
 
-    public void setEndDate(LocalDate endDate) {
-        this.endDate = endDate;
+    public void setEndDate(Object endDate) {
+        this.endDate = MemberPayloadParser.parseLocalDate(endDate);
     }
 
     // Frontend Aliases & Tolerances
@@ -210,29 +216,25 @@ public class MemberUpdateRequest {
         return dateOfBirth;
     }
 
-    public void setDob(LocalDate dob) {
+    public void setDob(Object dob) {
         if (this.dateOfBirth == null) {
-            this.dateOfBirth = dob;
+            this.dateOfBirth = MemberPayloadParser.parseLocalDate(dob);
         }
     }
 
     public void setAssignedTrainer(Object trainer) {
-        if (trainer instanceof String && !((String) trainer).trim().isEmpty()) {
-            try {
-                this.trainerId = UUID.fromString((String) trainer);
-            } catch (Exception ignored) {
-            }
+        if (this.trainerId == null) {
+            this.trainerId = MemberPayloadParser.parseUuid(trainer);
         }
     }
 
-    public void setEmergencyContact(java.util.Map<String, Object> contact) {
-        if (contact != null) {
-            if ((this.emergencyContactName == null || this.emergencyContactName.trim().isEmpty()) && contact.get("name") != null) {
-                this.emergencyContactName = String.valueOf(contact.get("name"));
-            }
-            if ((this.emergencyContactPhone == null || this.emergencyContactPhone.trim().isEmpty()) && contact.get("phone") != null) {
-                this.emergencyContactPhone = String.valueOf(contact.get("phone"));
-            }
-        }
+    public void setEmergencyContact(Object contact) {
+        MemberPayloadParser.extractEmergencyContact(
+                contact,
+                () -> this.emergencyContactName,
+                val -> this.emergencyContactName = val,
+                () -> this.emergencyContactPhone,
+                val -> this.emergencyContactPhone = val
+        );
     }
 }

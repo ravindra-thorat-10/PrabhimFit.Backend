@@ -209,15 +209,31 @@ public class AttendanceServiceImpl implements AttendanceService {
         if (memberId != null) {
             member = memberRepository.findById(memberId).orElse(null);
         }
-        if (member == null && request.getMemberCode() != null) {
-            member = memberRepository.findByMemberCode(request.getMemberCode().trim()).orElse(null);
+        if (member == null && request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
+            String code = request.getMemberCode().trim();
+            member = memberRepository.findByMemberCode(code)
+                    .orElseGet(() -> memberRepository.findAll().stream()
+                            .filter(m -> m.getMemberCode() != null && m.getMemberCode().trim().equalsIgnoreCase(code))
+                            .findFirst()
+                            .orElse(null));
         }
-        if (member == null && request.getMemberName() != null) {
-            String name = request.getMemberName().trim();
-            member = memberRepository.findAll().stream()
-                    .filter(m -> (m.getFirstName() + " " + (m.getLastName() != null ? m.getLastName() : "")).trim().equalsIgnoreCase(name))
+        if (member == null && request.getMemberName() != null && !request.getMemberName().trim().isEmpty()) {
+            String name = request.getMemberName().trim().replaceAll("\\s+", " ");
+            List<Member> allMembers = memberRepository.findAll();
+            member = allMembers.stream()
+                    .filter(m -> (((m.getFirstName() != null ? m.getFirstName() : "") + " "
+                            + (m.getLastName() != null ? m.getLastName() : "")).trim().replaceAll("\\s+", " "))
+                            .equalsIgnoreCase(name))
                     .findFirst()
                     .orElse(null);
+            if (member == null) {
+                List<Member> firstNameMatches = allMembers.stream()
+                        .filter(m -> m.getFirstName() != null && m.getFirstName().trim().equalsIgnoreCase(name))
+                        .toList();
+                if (firstNameMatches.size() == 1) {
+                    member = firstNameMatches.get(0);
+                }
+            }
         }
 
         if (member == null) {
