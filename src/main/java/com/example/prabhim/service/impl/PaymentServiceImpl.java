@@ -59,6 +59,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     public PaymentResponse recordPayment(PaymentRecordRequest request) {
         Payment payment = new Payment();
+        payment.setClientId(request.getClientId());
 
         // 1. Amount
         payment.setAmount(request.getAmount());
@@ -132,16 +133,14 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional(readOnly = true)
     public PaymentResponse getPaymentById(UUID id) {
-        Payment payment = paymentRepository.findById(id)
-                .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
+        Payment payment = findPaymentOrThrow(id);
         return PaymentResponse.fromEntity(payment);
     }
 
     @Override
     @Transactional(readOnly = true)
     public InvoiceBillResponse getInvoiceBill(UUID id) {
-        Payment payment = paymentRepository.findById(id)
-                .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
+        Payment payment = findPaymentOrThrow(id);
         return InvoiceBillResponse.fromEntity(payment);
     }
 
@@ -156,8 +155,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse updatePayment(UUID id, PaymentUpdateRequest request) {
-        Payment payment = paymentRepository.findById(id)
-                .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
+        Payment payment = findPaymentOrThrow(id);
 
         if (request.getAmount() != null) {
             payment.setAmount(request.getAmount());
@@ -213,8 +211,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse updatePaymentStatus(UUID id, PaymentStatus status) {
-        Payment payment = paymentRepository.findById(id)
-                .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
+        Payment payment = findPaymentOrThrow(id);
 
         if (status != null) {
             payment.setStatus(status);
@@ -226,9 +223,14 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public void deletePayment(UUID id) {
-        Payment payment = paymentRepository.findById(id)
-                .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
+        Payment payment = findPaymentOrThrow(id);
         paymentRepository.delete(payment);
+    }
+
+    private Payment findPaymentOrThrow(UUID id) {
+        return paymentRepository.findById(id)
+                .or(() -> paymentRepository.findByClientId(id))
+                .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
     }
 
     @Override

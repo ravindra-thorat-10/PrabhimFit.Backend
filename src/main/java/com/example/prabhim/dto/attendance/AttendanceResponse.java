@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.Member;
+import com.example.prabhim.entity.Trainer;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class AttendanceResponse {
@@ -18,6 +19,12 @@ public class AttendanceResponse {
     private String memberAvatar;
     private String memberPhone;
     private AttendanceMemberSummary member;
+
+    private UUID trainerId;
+    private String trainerName;
+    private String trainerCode;
+    private boolean isTrainerAttendance;
+    private AttendanceTrainerSummary trainer;
 
     private LocalDateTime checkInTime;
     private String checkInTimeFormatted;
@@ -57,6 +64,21 @@ public class AttendanceResponse {
             resp.setMemberAvatar(m.getAvatar());
             resp.setMemberPhone(m.getPhone());
             resp.setMember(new AttendanceMemberSummary(m.getId(), fullName, m.getMemberCode(), m.getAvatar(), m.getPhone()));
+        } else if (att.getTrainer() != null) {
+            Trainer t = att.getTrainer();
+            resp.setTrainerId(t.getId());
+            resp.setTrainerName(t.getFullName());
+            resp.setTrainerCode(t.getTrainerCode());
+            resp.setIsTrainerAttendance(true);
+            resp.setMemberName(t.getFullName());
+            resp.setMemberCode(t.getTrainerCode());
+            resp.setMemberAvatar(t.getAvatar());
+            resp.setMemberPhone(t.getPhone());
+            resp.setTrainer(new AttendanceTrainerSummary(
+                    t.getId(), t.getFullName(), t.getTrainerCode(), t.getAvatar(), t.getPhone(), t.getSpecialization()));
+        }
+        if (Boolean.TRUE.equals(att.getIsTrainerAttendance())) {
+            resp.setIsTrainerAttendance(true);
         }
         resp.setCheckInTime(att.getCheckInTime());
         if (att.getCheckInTime() != null) {
@@ -151,6 +173,80 @@ public class AttendanceResponse {
 
         public void setPhone(String phone) {
             this.phone = phone;
+        }
+    }
+
+    public static class AttendanceTrainerSummary {
+        private UUID id;
+        private String fullName;
+        private String trainerCode;
+        private String avatar;
+        private String phone;
+        private String specialization;
+
+        public AttendanceTrainerSummary() {
+        }
+
+        public AttendanceTrainerSummary(UUID id, String fullName, String trainerCode, String avatar, String phone, String specialization) {
+            this.id = id;
+            this.fullName = fullName;
+            this.trainerCode = trainerCode;
+            this.avatar = avatar;
+            this.phone = phone;
+            this.specialization = specialization;
+        }
+
+        public UUID getId() {
+            return id;
+        }
+
+        public void setId(UUID id) {
+            this.id = id;
+        }
+
+        @JsonProperty("_id")
+        public String get_id() {
+            return id != null ? id.toString() : null;
+        }
+
+        public String getFullName() {
+            return fullName;
+        }
+
+        public void setFullName(String fullName) {
+            this.fullName = fullName;
+        }
+
+        public String getTrainerCode() {
+            return trainerCode;
+        }
+
+        public void setTrainerCode(String trainerCode) {
+            this.trainerCode = trainerCode;
+        }
+
+        public String getAvatar() {
+            return avatar;
+        }
+
+        public void setAvatar(String avatar) {
+            this.avatar = avatar;
+        }
+
+        public String getPhone() {
+            return phone;
+        }
+
+        public void setPhone(String phone) {
+            this.phone = phone;
+        }
+
+        public String getSpecialization() {
+            return specialization;
+        }
+
+        public void setSpecialization(String specialization) {
+            this.specialization = specialization;
         }
     }
 
@@ -349,6 +445,47 @@ public class AttendanceResponse {
 
     public void setGymId(String gymId) {
         this.gymId = gymId;
+    }
+
+    public UUID getTrainerId() {
+        return trainerId;
+    }
+
+    public void setTrainerId(UUID trainerId) {
+        this.trainerId = trainerId;
+    }
+
+    public String getTrainerName() {
+        return trainerName;
+    }
+
+    public void setTrainerName(String trainerName) {
+        this.trainerName = trainerName;
+    }
+
+    public String getTrainerCode() {
+        return trainerCode;
+    }
+
+    public void setTrainerCode(String trainerCode) {
+        this.trainerCode = trainerCode;
+    }
+
+    @JsonProperty("isTrainerAttendance")
+    public boolean isTrainerAttendance() {
+        return isTrainerAttendance;
+    }
+
+    public void setIsTrainerAttendance(boolean isTrainerAttendance) {
+        this.isTrainerAttendance = isTrainerAttendance;
+    }
+
+    public AttendanceTrainerSummary getTrainer() {
+        return trainer;
+    }
+
+    public void setTrainer(AttendanceTrainerSummary trainer) {
+        this.trainer = trainer;
     }
 
     @JsonProperty("_id")

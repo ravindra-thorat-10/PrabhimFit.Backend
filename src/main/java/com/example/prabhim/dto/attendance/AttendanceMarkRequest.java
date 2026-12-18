@@ -9,16 +9,26 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.example.prabhim.dto.DtoParsingUtils;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class AttendanceMarkRequest {
 
+    private UUID id;
     private UUID memberId;
     private String memberIdStr;
     private String memberCode;
     private String member_code;
     private String memberName;
+
+    private UUID trainerId;
+    private String trainerIdStr;
+
+    @JsonAlias({"employeeId"})
+    private String trainerCode;
+    private String trainerName;
+    private Boolean isTrainerAttendance;
 
     private LocalDate sessionDate;
     private String sessionDateStr;
@@ -271,6 +281,89 @@ public class AttendanceMarkRequest {
 
     public void setCreatorEmail(String creatorEmail) {
         this.creatorEmail = creatorEmail;
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public void setId(Object id) {
+        this.id = DtoParsingUtils.parseUuid(id);
+    }
+
+    public void set_id(Object id) {
+        if (this.id == null) {
+            this.id = DtoParsingUtils.parseUuid(id);
+        }
+    }
+
+    public UUID getTrainerId() {
+        return trainerId;
+    }
+
+    public void setTrainerId(Object trainerId) {
+        UUID parsed = DtoParsingUtils.parseUuid(trainerId);
+        if (parsed != null) {
+            this.trainerId = parsed;
+        } else if (trainerId instanceof String s && !s.trim().isEmpty() && this.trainerIdStr == null) {
+            this.trainerIdStr = s.trim();
+        }
+    }
+
+    public UUID resolveTrainerId() {
+        if (trainerId != null) {
+            return trainerId;
+        }
+        if (trainerIdStr != null && !trainerIdStr.trim().isEmpty()) {
+            return DtoParsingUtils.parseUuid(trainerIdStr);
+        }
+        return null;
+    }
+
+    public String getTrainerCode() {
+        return trainerCode;
+    }
+
+    public void setTrainerCode(String trainerCode) {
+        this.trainerCode = trainerCode;
+    }
+
+    public String getTrainerName() {
+        return trainerName;
+    }
+
+    public void setTrainerName(String trainerName) {
+        this.trainerName = trainerName;
+    }
+
+    public Boolean getIsTrainerAttendance() {
+        return isTrainerAttendance;
+    }
+
+    public void setIsTrainerAttendance(Object isTrainerAttendance) {
+        this.isTrainerAttendance = DtoParsingUtils.parseBoolean(isTrainerAttendance);
+    }
+
+    public void setTrainer(Object trainer) {
+        if (trainer instanceof Map<?, ?> map) {
+            this.isTrainerAttendance = Boolean.TRUE;
+            if (this.trainerId == null) {
+                Object idObj = map.get("id") != null ? map.get("id") : map.get("_id");
+                setTrainerId(idObj);
+            }
+            if (this.trainerCode == null || this.trainerCode.trim().isEmpty()) {
+                Object codeObj = map.get("trainerCode") != null ? map.get("trainerCode") : map.get("employeeId");
+                if (codeObj != null) {
+                    this.trainerCode = String.valueOf(codeObj).trim();
+                }
+            }
+            if (this.trainerName == null || this.trainerName.trim().isEmpty()) {
+                Object fn = map.get("fullName") != null ? map.get("fullName") : map.get("name");
+                if (fn != null) {
+                    this.trainerName = String.valueOf(fn).trim();
+                }
+            }
+        }
     }
 
     public String getGymId() {

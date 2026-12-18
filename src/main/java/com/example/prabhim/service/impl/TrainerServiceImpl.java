@@ -17,11 +17,13 @@ import com.example.prabhim.dto.trainer.TrainerCreateRequest;
 import com.example.prabhim.dto.trainer.TrainerResponse;
 import com.example.prabhim.dto.trainer.TrainerStatsResponse;
 import com.example.prabhim.dto.trainer.TrainerUpdateRequest;
+import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.DietPlan;
 import com.example.prabhim.entity.Trainer;
 import com.example.prabhim.entity.WorkoutRoutine;
 import com.example.prabhim.exception.TrainerAlreadyExistsException;
 import com.example.prabhim.exception.TrainerNotFoundException;
+import com.example.prabhim.repository.AttendanceRepository;
 import com.example.prabhim.repository.DietPlanRepository;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.TrainerRepository;
@@ -40,18 +42,21 @@ public class TrainerServiceImpl implements TrainerService {
     private final UserRepository userRepository;
     private final DietPlanRepository dietPlanRepository;
     private final WorkoutRoutineRepository workoutRoutineRepository;
+    private final AttendanceRepository attendanceRepository;
 
     public TrainerServiceImpl(
             TrainerRepository trainerRepository,
             MemberRepository memberRepository,
             UserRepository userRepository,
             DietPlanRepository dietPlanRepository,
-            WorkoutRoutineRepository workoutRoutineRepository) {
+            WorkoutRoutineRepository workoutRoutineRepository,
+            AttendanceRepository attendanceRepository) {
         this.trainerRepository = trainerRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
         this.dietPlanRepository = dietPlanRepository;
         this.workoutRoutineRepository = workoutRoutineRepository;
+        this.attendanceRepository = attendanceRepository;
     }
 
     @PostConstruct
@@ -263,6 +268,11 @@ public class TrainerServiceImpl implements TrainerService {
         if (!linkedWorkouts.isEmpty()) {
             linkedWorkouts.forEach(routine -> routine.setTrainer(null));
             workoutRoutineRepository.saveAll(linkedWorkouts);
+        }
+        List<Attendance> linkedAttendances = attendanceRepository.findByTrainerId(id);
+        if (!linkedAttendances.isEmpty()) {
+            linkedAttendances.forEach(att -> att.setTrainer(null));
+            attendanceRepository.saveAll(linkedAttendances);
         }
         trainerRepository.delete(trainer);
     }

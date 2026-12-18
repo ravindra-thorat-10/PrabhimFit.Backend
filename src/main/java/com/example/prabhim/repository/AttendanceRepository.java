@@ -32,12 +32,23 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID>, J
     @Query("SELECT a FROM Attendance a WHERE a.member.id = :memberId ORDER BY a.checkInTime DESC LIMIT 1")
     Optional<Attendance> findLatestByMemberId(@Param("memberId") UUID memberId);
 
-    @Query("SELECT a FROM Attendance a WHERE " +
+    Optional<Attendance> findByClientId(UUID clientId);
+
+    List<Attendance> findByTrainerId(UUID trainerId);
+
+    @Query("SELECT a FROM Attendance a " +
+            "LEFT JOIN a.member m " +
+            "LEFT JOIN a.trainer t WHERE " +
             "a.checkInTime BETWEEN :startOfDay AND :endOfDay AND " +
             "(:search IS NULL OR :search = '' OR " +
-            "LOWER(CONCAT(a.member.firstName, ' ', a.member.lastName)) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-            "LOWER(a.member.memberCode) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
-            "a.member.phone LIKE CONCAT('%', :search, '%')) AND " +
+            "(m IS NOT NULL AND (" +
+            "LOWER(CONCAT(COALESCE(m.firstName, ''), ' ', COALESCE(m.lastName, ''))) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+            "LOWER(COALESCE(m.memberCode, '')) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+            "COALESCE(m.phone, '') LIKE CONCAT('%', :search, '%'))) OR " +
+            "(t IS NOT NULL AND (" +
+            "LOWER(COALESCE(t.fullName, '')) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+            "LOWER(COALESCE(t.trainerCode, '')) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
+            "COALESCE(t.phone, '') LIKE CONCAT('%', :search, '%')))) AND " +
             "(:status IS NULL OR :status = '' OR UPPER(:status) = 'ALL' OR UPPER(a.status) = UPPER(:status)) " +
             "ORDER BY a.checkInTime DESC")
     Page<Attendance> findByFilters(

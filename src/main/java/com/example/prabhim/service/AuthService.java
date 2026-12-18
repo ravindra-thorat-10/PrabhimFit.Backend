@@ -61,12 +61,13 @@ public class AuthService {
             throw new IllegalArgumentException("Passwords do not match");
         }
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String email = request.getEmail() != null ? request.getEmail().trim() : "";
+        if (userRepository.existsByEmail(email) || userRepository.existsByEmailIgnoreCase(email)) {
             throw new UserAlreadyExistsException("Email already registered");
         }
 
         User user = new User();
-        user.setEmail(request.getEmail());
+        user.setEmail(email);
         user.setFirstName(request.getFirstName());
         user.setLastName(request.getLastName());
         user.setPhone(request.getPhone());
@@ -89,7 +90,7 @@ public class AuthService {
     }
 
     public UserResponse verifyEmail(VerifyEmailRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = findUserByEmailFlexible(request.getEmail())
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         if (user.isEmailVerified()) {
@@ -116,7 +117,7 @@ public class AuthService {
     }
 
     public void resendOtp(ResendOtpRequest request) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = findUserByEmailFlexible(request.getEmail())
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
         String purpose = request.getPurpose();
@@ -137,7 +138,7 @@ public class AuthService {
     }
 
     public LoginResponse login(LoginRequest request, HttpServletRequest httpRequest) {
-        User user = userRepository.findByEmail(request.getEmail())
+        User user = findUserByEmailFlexible(request.getEmail())
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid credentials"));
 
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
@@ -223,7 +224,7 @@ public class AuthService {
         String otp = request.getOtp().trim();
         User user;
         if (request.getEmail() != null && !request.getEmail().isBlank()) {
-            user = userRepository.findByEmail(request.getEmail().trim())
+            user = findUserByEmailFlexible(request.getEmail())
                     .orElseThrow(() -> new UserNotFoundException("User not found"));
         } else {
             user = userRepository.findFirstByVerificationOtp(otp)
@@ -249,6 +250,15 @@ public class AuthService {
         user.setOtpExpiry(null);
         user.setUpdatedAt(LocalDateTime.now());
         userRepository.save(user);
+    }
+
+    private Optional<User> findUserByEmailFlexible(String rawEmail) {
+        if (rawEmail == null) {
+            return Optional.empty();
+        }
+        String trimmed = rawEmail.trim();
+        return userRepository.findByEmail(trimmed)
+                .or(() -> userRepository.findByEmailIgnoreCase(trimmed));
     }
 
     public UserResponse mapToUserResponse(User user) {

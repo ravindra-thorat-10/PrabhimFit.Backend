@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,12 +23,15 @@ import com.example.prabhim.dto.attendance.AttendanceResponse;
 import com.example.prabhim.dto.attendance.AttendanceStatsResponse;
 import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.Member;
+import com.example.prabhim.entity.Trainer;
 import com.example.prabhim.entity.enums.Gender;
 import com.example.prabhim.entity.enums.MemberStatus;
 import com.example.prabhim.exception.AttendanceNotFoundException;
 import com.example.prabhim.exception.MemberNotFoundException;
+import com.example.prabhim.exception.TrainerNotFoundException;
 import com.example.prabhim.repository.AttendanceRepository;
 import com.example.prabhim.repository.MemberRepository;
+import com.example.prabhim.repository.TrainerRepository;
 import com.example.prabhim.service.AttendanceService;
 
 import jakarta.annotation.PostConstruct;
@@ -38,17 +42,24 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     private final AttendanceRepository attendanceRepository;
     private final MemberRepository memberRepository;
+    private final TrainerRepository trainerRepository;
+    private final JdbcTemplate jdbcTemplate;
 
     public AttendanceServiceImpl(
             AttendanceRepository attendanceRepository,
-            MemberRepository memberRepository) {
+            MemberRepository memberRepository,
+            TrainerRepository trainerRepository,
+            JdbcTemplate jdbcTemplate) {
         this.attendanceRepository = attendanceRepository;
         this.memberRepository = memberRepository;
+        this.trainerRepository = trainerRepository;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @PostConstruct
     @Override
     public void seedDefaultAttendanceIfEmpty() {
+        ensureNullableMemberIdOnPostgres();
         if (memberRepository.count() == 0) {
             seedDefaultMembers();
         }
@@ -204,40 +215,54 @@ public class AttendanceServiceImpl implements AttendanceService {
     public AttendanceResponse markAttendance(AttendanceMarkRequest request) {
         seedDefaultAttendanceIfEmpty();
 
+        boolean trainerMode = Boolean.TRUE.equals(request.getIsTrainerAttendance())
+                || request.resolveTrainerId() != null
+                || (request.getTrainerCode() != null && !request.getTrainerCode().trim().isEmpty())
+                || (request.getTrainerName() != null && !request.getTrainerName().trim().isEmpty());
+
         Member member = null;
-        UUID memberId = request.resolveMemberId();
-        if (memberId != null) {
-            member = memberRepository.findById(memberId).orElse(null);
-        }
-        if (member == null && request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
-            String code = request.getMemberCode().trim();
-            member = memberRepository.findByMemberCode(code)
-                    .orElseGet(() -> memberRepository.findAll().stream()
-                            .filter(m -> m.getMemberCode() != null && m.getMemberCode().trim().equalsIgnoreCase(code))
-                            .findFirst()
-                            .orElse(null));
-        }
-        if (member == null && request.getMemberName() != null && !request.getMemberName().trim().isEmpty()) {
-            String name = request.getMemberName().trim().replaceAll("\\s+", " ");
-            List<Member> allMembers = memberRepository.findAll();
-            member = allMembers.stream()
-                    .filter(m -> (((m.getFirstName() != null ? m.getFirstName() : "") + " "
-                            + (m.getLastName() != null ? m.getLastName() : "")).trim().replaceAll("\\s+", " "))
-                            .equalsIgnoreCase(name))
-                    .findFirst()
-                    .orElse(null);
-            if (member == null) {
-                List<Member> firstNameMatches = allMembers.stream()
-                        .filter(m -> m.getFirstName() != null && m.getFirstName().trim().equalsIgnoreCase(name))
-                        .toList();
-                if (firstNameMatches.size() == 1) {
-                    member = firstNameMatches.get(0);
+        Trainer trainer = null;
+
+        if (trainerMode) {
+            trainer = resolveTrainerForAttendance(request);
+            if (trainer == null) {
+                throw new TrainerNotFoundException("Trainer not found for attendance record");
+            }
+        } else {
+            UUID memberId = request.resolveMemberId();
+            if (memberId != null) {
+                member = memberRepository.findById(memberId).orElse(null);
+            }
+            if (member == null && request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
+                String code = request.getMemberCode().trim();
+                member = memberRepository.findByMemberCode(code)
+                        .orElseGet(() -> memberRepository.findAll().stream()
+                                .filter(m -> m.getMemberCode() != null && m.getMemberCode().trim().equalsIgnoreCase(code))
+                                .findFirst()
+                                .orElse(null));
+            }
+            if (member == null && request.getMemberName() != null && !request.getMemberName().trim().isEmpty()) {
+                String name = request.getMemberName().trim().replaceAll("\\s+", " ");
+                List<Member> allMembers = memberRepository.findAll();
+                member = allMembers.stream()
+                        .filter(m -> (((m.getFirstName() != null ? m.getFirstName() : "") + " "
+                                + (m.getLastName() != null ? m.getLastName() : "")).trim().replaceAll("\\s+", " "))
+                                .equalsIgnoreCase(name))
+                        .findFirst()
+                        .orElse(null);
+                if (member == null) {
+                    List<Member> firstNameMatches = allMembers.stream()
+                            .filter(m -> m.getFirstName() != null && m.getFirstName().trim().equalsIgnoreCase(name))
+                            .toList();
+                    if (firstNameMatches.size() == 1) {
+                        member = firstNameMatches.get(0);
+                    }
                 }
             }
-        }
 
-        if (member == null) {
-            throw new MemberNotFoundException("Member not found for attendance record");
+            if (member == null) {
+                throw new MemberNotFoundException("Member not found for attendance record");
+            }
         }
 
         LocalDate date = request.resolveSessionDate();
@@ -245,7 +270,10 @@ public class AttendanceServiceImpl implements AttendanceService {
         LocalDateTime checkOut = request.resolveCheckOutTime(date);
 
         Attendance attendance = new Attendance();
+        attendance.setClientId(request.getId());
         attendance.setMember(member);
+        attendance.setTrainer(trainer);
+        attendance.setIsTrainerAttendance(trainerMode);
         attendance.setCheckInTime(checkIn);
         attendance.setCheckOutTime(checkOut);
         attendance.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "PRESENT");
@@ -263,16 +291,14 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     public AttendanceResponse getAttendanceById(UUID id) {
         seedDefaultAttendanceIfEmpty();
-        Attendance attendance = attendanceRepository.findById(id)
-                .orElseThrow(() -> new AttendanceNotFoundException("Attendance record not found with id: " + id));
+        Attendance attendance = findAttendanceRecordOrThrow(id);
         return AttendanceResponse.fromEntity(attendance);
     }
 
     @Override
     public AttendanceResponse updateAttendance(UUID id, AttendanceMarkRequest request) {
         seedDefaultAttendanceIfEmpty();
-        Attendance attendance = attendanceRepository.findById(id)
-                .orElseThrow(() -> new AttendanceNotFoundException("Attendance record not found with id: " + id));
+        Attendance attendance = findAttendanceRecordOrThrow(id);
 
         if (request != null) {
             LocalDate date = request.getSessionDate() != null ? request.resolveSessionDate() : attendance.getCheckInTime().toLocalDate();
@@ -303,15 +329,13 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     public void deleteAttendance(UUID id) {
-        Attendance attendance = attendanceRepository.findById(id)
-                .orElseThrow(() -> new AttendanceNotFoundException("Attendance record not found with id: " + id));
+        Attendance attendance = findAttendanceRecordOrThrow(id);
         attendanceRepository.delete(attendance);
     }
 
     @Override
     public AttendanceResponse checkOut(UUID id, AttendanceCheckOutRequest request) {
-        Attendance attendance = attendanceRepository.findById(id)
-                .orElseThrow(() -> new AttendanceNotFoundException("Attendance record not found with id: " + id));
+        Attendance attendance = findAttendanceRecordOrThrow(id);
 
         LocalDateTime checkOutTime = LocalDateTime.now();
         if (request != null && request.getCheckOutDateTime() != null) {
@@ -351,11 +375,16 @@ public class AttendanceServiceImpl implements AttendanceService {
         DateTimeFormatter dtf = DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a", Locale.ENGLISH);
 
         for (Attendance a : records) {
-            String memCode = a.getMember() != null ? a.getMember().getMemberCode() : "";
+            String memCode = a.getMember() != null
+                    ? a.getMember().getMemberCode()
+                    : (a.getTrainer() != null ? a.getTrainer().getTrainerCode() : "");
             String memName = a.getMember() != null
-                    ? (a.getMember().getFirstName() + " " + (a.getMember().getLastName() != null ? a.getMember().getLastName() : "")).trim()
-                    : "";
-            String phone = a.getMember() != null ? a.getMember().getPhone() : "";
+                    ? ((a.getMember().getFirstName() != null ? a.getMember().getFirstName() : "") + " "
+                            + (a.getMember().getLastName() != null ? a.getMember().getLastName() : "")).trim()
+                    : (a.getTrainer() != null ? a.getTrainer().getFullName() : "");
+            String phone = a.getMember() != null
+                    ? a.getMember().getPhone()
+                    : (a.getTrainer() != null ? a.getTrainer().getPhone() : "");
             String inTime = a.getCheckInTime() != null ? a.getCheckInTime().format(dtf) : "";
             String outTime = a.getCheckOutTime() != null ? a.getCheckOutTime().format(dtf) : "ACTIVE SESSION";
             String status = a.getStatus();
@@ -374,6 +403,63 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         return csv.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private Attendance findAttendanceRecordOrThrow(UUID id) {
+        return attendanceRepository.findById(id)
+                .or(() -> attendanceRepository.findByClientId(id))
+                .orElseThrow(() -> new AttendanceNotFoundException("Attendance record not found with id: " + id));
+    }
+
+    private Trainer resolveTrainerForAttendance(AttendanceMarkRequest request) {
+        UUID trainerId = request.resolveTrainerId();
+        if (trainerId != null) {
+            Trainer byId = trainerRepository.findById(trainerId).orElse(null);
+            if (byId != null) {
+                return byId;
+            }
+        }
+        if (request.getTrainerCode() != null && !request.getTrainerCode().trim().isEmpty()) {
+            String code = request.getTrainerCode().trim();
+            Trainer byCode = trainerRepository.findByTrainerCode(code)
+                    .orElseGet(() -> trainerRepository.findAll().stream()
+                            .filter(t -> t.getTrainerCode() != null && t.getTrainerCode().trim().equalsIgnoreCase(code))
+                            .findFirst()
+                            .orElse(null));
+            if (byCode != null) {
+                return byCode;
+            }
+        }
+        String candidateName = request.getTrainerName() != null && !request.getTrainerName().trim().isEmpty()
+                ? request.getTrainerName()
+                : request.getMemberName();
+        if (candidateName != null && !candidateName.trim().isEmpty()) {
+            String cleanName = candidateName.trim().replaceAll("\\s+", " ");
+            List<Trainer> allTrainers = trainerRepository.findAll();
+            Trainer exact = allTrainers.stream()
+                    .filter(t -> t.getFullName() != null && t.getFullName().trim().replaceAll("\\s+", " ").equalsIgnoreCase(cleanName))
+                    .findFirst()
+                    .orElse(null);
+            if (exact != null) {
+                return exact;
+            }
+            List<Trainer> firstMatches = allTrainers.stream()
+                    .filter(t -> t.getFirstName() != null && t.getFirstName().trim().equalsIgnoreCase(cleanName))
+                    .toList();
+            if (firstMatches.size() == 1) {
+                return firstMatches.get(0);
+            }
+        }
+        return null;
+    }
+
+    private void ensureNullableMemberIdOnPostgres() {
+        try (var conn = jdbcTemplate.getDataSource() != null ? jdbcTemplate.getDataSource().getConnection() : null) {
+            if (conn != null && "PostgreSQL".equalsIgnoreCase(conn.getMetaData().getDatabaseProductName())) {
+                jdbcTemplate.execute("ALTER TABLE attendance ALTER COLUMN member_id DROP NOT NULL");
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private String escapeCsv(String val) {
