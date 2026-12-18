@@ -23,8 +23,18 @@ public class Attendance {
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "member_id", nullable = false)
+    @JoinColumn(name = "member_id", nullable = true)
     private Member member;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "trainer_id")
+    private Trainer trainer;
+
+    @Column(name = "is_trainer_attendance")
+    private Boolean isTrainerAttendance = false;
+
+    @Column(name = "client_id")
+    private UUID clientId;
 
     @Column(name = "check_in_time", nullable = false)
     private LocalDateTime checkInTime;
@@ -149,5 +159,29 @@ public class Attendance {
 
     public void setNotes(String notes) {
         this.notes = notes;
+    }
+
+    public Trainer getTrainer() {
+        return trainer;
+    }
+
+    public void setTrainer(Trainer trainer) {
+        this.trainer = trainer;
+    }
+
+    public Boolean getIsTrainerAttendance() {
+        return isTrainerAttendance;
+    }
+
+    public void setIsTrainerAttendance(Boolean isTrainerAttendance) {
+        this.isTrainerAttendance = isTrainerAttendance;
+    }
+
+    public UUID getClientId() {
+        return clientId;
+    }
+
+    public void setClientId(UUID clientId) {
+        this.clientId = clientId;
     }
 }

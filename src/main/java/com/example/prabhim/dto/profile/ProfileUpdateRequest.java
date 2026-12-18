@@ -1,8 +1,10 @@
 package com.example.prabhim.dto.profile;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class ProfileUpdateRequest {
 
     @JsonAlias({"fullName", "full_name"})
@@ -26,6 +28,7 @@ public class ProfileUpdateRequest {
 
     private String designation;
 
+    @JsonAlias({"residentialAddress", "residential_address"})
     private String address;
     private String city;
     private String state;
@@ -35,18 +38,18 @@ public class ProfileUpdateRequest {
     @JsonAlias({"dob", "dateOfBirth", "date_of_birth"})
     private String dob;
 
-    @JsonAlias({"emergencyContactName", "emergency_contact_name"})
+    @JsonAlias({"emergencyContactName", "emergency_contact_name", "secondaryContactName"})
     private String emergencyContactName;
 
-    @JsonAlias({"emergencyContactPhone", "emergency_contact_phone"})
+    @JsonAlias({"emergencyContactPhone", "emergency_contact_phone", "secondaryContactPhone"})
     private String emergencyContactPhone;
 
-    @JsonAlias({"emergencyContactRelation", "emergency_contact_relation"})
+    @JsonAlias({"emergencyContactRelation", "emergency_contact_relation", "secondaryContactRole"})
     private String emergencyContactRelation;
 
     private String bio;
 
-    @JsonAlias({"adminId", "admin_id", "systemTag"})
+    @JsonAlias({"adminId", "admin_id", "adminCode", "systemTag"})
     private String adminId;
 
     @JsonAlias({"adminSince", "admin_since"})

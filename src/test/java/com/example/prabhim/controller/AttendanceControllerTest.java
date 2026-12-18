@@ -331,4 +331,62 @@ class AttendanceControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)));
     }
+
+    @Test
+    @DisplayName("8. Trainer Attendance Mark, List, CSV Export, Update & Delete via clientId")
+    void testTrainerAttendanceLifecycle() throws Exception {
+        com.example.prabhim.entity.Trainer trainer = new com.example.prabhim.entity.Trainer();
+        trainer.setTrainerCode("TR-501");
+        trainer.setFullName("Rohan Trainer");
+        trainer.setEmail("rohan.trainer@example.com");
+        trainer.setPhone("9876500001");
+        trainer.setSpecialization("Strength");
+        trainer.setStatus("ACTIVE");
+        trainer = trainerRepository.save(trainer);
+
+        UUID clientUuid = UUID.randomUUID();
+        Map<String, Object> trainerAttPayload = new LinkedHashMap<>();
+        trainerAttPayload.put("id", clientUuid.toString());
+        trainerAttPayload.put("_id", clientUuid.toString());
+        trainerAttPayload.put("trainerId", trainer.getId().toString());
+        trainerAttPayload.put("trainerCode", "TR-501");
+        trainerAttPayload.put("isTrainerAttendance", true);
+        trainerAttPayload.put("memberName", "Rohan Trainer");
+        trainerAttPayload.put("date", java.time.LocalDate.now().toString());
+        trainerAttPayload.put("checkInTime", "09:00");
+        trainerAttPayload.put("status", "PRESENT");
+
+        mockMvc.perform(post("/api/v1/attendance/mark")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(trainerAttPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.isTrainerAttendance", is(true)))
+                .andExpect(jsonPath("$.data.trainerCode", is("TR-501")))
+                .andExpect(jsonPath("$.data.trainerName", is("Rohan Trainer")));
+
+        mockMvc.perform(get("/api/v1/attendance/")
+                        .param("search", "Rohan Trainer")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].trainerName", is("Rohan Trainer")));
+
+        mockMvc.perform(get("/api/v1/attendance/export")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Rohan Trainer")));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/v1/attendance/" + clientUuid)
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("checkOutTime", "17:30", "status", "CHECKED_OUT"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("CHECKED_OUT")));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/attendance/" + clientUuid)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)));
+    }
 }

@@ -3,6 +3,7 @@ package com.example.prabhim.controller;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
@@ -15,6 +16,8 @@ import org.springframework.http.MediaType;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -179,5 +182,48 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.amount", is(1800)))
                 .andExpect(jsonPath("$.data.description", is("Updated voucher")));
+    }
+
+    @Test
+    @DisplayName("2. Create Payment with Client UUID and Update/Get/Delete Using Client UUID")
+    void testPaymentLookupByClientUuid() throws Exception {
+        UUID clientPaymentUuid = UUID.randomUUID();
+        Map<String, Object> createPayload = new LinkedHashMap<>();
+        createPayload.put("id", clientPaymentUuid.toString());
+        createPayload.put("_id", clientPaymentUuid.toString());
+        createPayload.put("memberId", testMember.getId().toString());
+        createPayload.put("memberCode", "PF-5482");
+        createPayload.put("amount", 750);
+        createPayload.put("paymentMethod", "Card");
+        createPayload.put("status", "PENDING");
+        createPayload.put("paymentDate", "2026-12-20");
+
+        mockMvc.perform(post("/api/v1/payments")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.success", is(true)));
+
+        mockMvc.perform(get("/api/v1/payments/" + clientPaymentUuid)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.amount", is(750.0)));
+
+        mockMvc.perform(put("/api/v1/payments/" + clientPaymentUuid)
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "amount", 1500,
+                                "status", "PAID",
+                                "paymentDate", "2026-12-20"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status", is("PAID")));
+
+        mockMvc.perform(delete("/api/v1/payments/" + clientPaymentUuid)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)));
     }
 }
