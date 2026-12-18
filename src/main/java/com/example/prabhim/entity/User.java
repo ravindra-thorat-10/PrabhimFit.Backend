@@ -32,8 +32,11 @@ public class User {
     @JsonIgnore
     private String password;
 
+    @Column(columnDefinition = "TEXT")
     private String profileImage;
     private String designation;
+
+    @Column(columnDefinition = "TEXT")
     private String avatar;
 
     @Column(columnDefinition = "TEXT")

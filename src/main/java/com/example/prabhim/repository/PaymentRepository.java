@@ -26,6 +26,8 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, JpaSpec
 
     Optional<Payment> findByInvoiceNumber(String invoiceNumber);
 
+    Optional<Payment> findByClientId(UUID clientId);
+
     Optional<Payment> findTopByOrderByCreatedAtDesc();
 
     List<Payment> findAllByOrderByPaymentDateDesc();

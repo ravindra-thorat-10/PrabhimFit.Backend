@@ -337,6 +337,34 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.success", is(false)));
     }
 
+    @Test
+    @DisplayName("10. Login supports case-insensitive email lookup")
+    void testCaseInsensitiveLogin() throws Exception {
+        RegisterRequest registerReq = new RegisterRequest();
+        registerReq.setEmail("Arti.Lande@Example.com");
+        registerReq.setPassword("Password123!");
+        registerReq.setPasswordConfirm("Password123!");
+        registerReq.setFirstName("Arti");
+        registerReq.setLastName("Lande");
+
+        mockMvc.perform(post("/api/v1/auth/register/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(registerReq)))
+                .andExpect(status().isCreated());
+
+        User user = userRepository.findByEmailIgnoreCase("arti.lande@example.com").orElseThrow();
+        user.setEmailVerified(true);
+        userRepository.save(user);
+
+        LoginRequest lowerLogin = new LoginRequest("arti.lande@example.com", "Password123!");
+        mockMvc.perform(post("/api/v1/auth/login/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(lowerLogin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.access", notNullValue()));
+    }
+
     private String setupAndLoginUser() throws Exception {
         return setupAndLoginUserWithTokens().get("refresh");
     }

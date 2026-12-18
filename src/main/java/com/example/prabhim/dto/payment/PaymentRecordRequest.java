@@ -2,6 +2,7 @@ package com.example.prabhim.dto.payment;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 import com.example.prabhim.dto.DtoParsingUtils;
@@ -15,6 +16,8 @@ import jakarta.validation.constraints.NotNull;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class PaymentRecordRequest {
 
+    private UUID id;
+    private UUID clientId;
     private UUID memberId;
 
     private String memberCode;
@@ -50,6 +53,46 @@ public class PaymentRecordRequest {
     private String transactionReference;
 
     public PaymentRecordRequest() {
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public void setId(Object id) {
+        this.id = DtoParsingUtils.parseUuid(id);
+    }
+
+    public void set_id(Object id) {
+        if (this.id == null) {
+            this.id = DtoParsingUtils.parseUuid(id);
+        }
+    }
+
+    public UUID getClientId() {
+        return clientId != null ? clientId : id;
+    }
+
+    public void setClientId(Object clientId) {
+        this.clientId = DtoParsingUtils.parseUuid(clientId);
+    }
+
+    public void setMember(Object member) {
+        if (member instanceof Map<?, ?> map) {
+            if (this.memberId == null) {
+                Object idObj = map.get("id") != null ? map.get("id") : map.get("_id");
+                this.memberId = DtoParsingUtils.parseUuid(idObj);
+            }
+            if ((this.memberCode == null || this.memberCode.trim().isEmpty()) && map.get("memberCode") != null) {
+                this.memberCode = String.valueOf(map.get("memberCode")).trim();
+            }
+            if ((this.memberName == null || this.memberName.trim().isEmpty())) {
+                Object fn = map.get("fullName") != null ? map.get("fullName") : map.get("name");
+                if (fn != null) {
+                    this.memberName = String.valueOf(fn).trim();
+                }
+            }
+        }
     }
 
     public UUID getMemberId() {

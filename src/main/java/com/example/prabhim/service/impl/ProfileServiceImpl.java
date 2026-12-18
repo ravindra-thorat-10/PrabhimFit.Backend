@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +30,7 @@ import com.example.prabhim.repository.UserRepository;
 import com.example.prabhim.service.AuthService;
 import com.example.prabhim.service.ProfileService;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 
 @Service
@@ -41,6 +43,7 @@ public class ProfileServiceImpl implements ProfileService {
     private final TrainerRepository trainerRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
+    private final JdbcTemplate jdbcTemplate;
 
     public ProfileServiceImpl(
             UserRepository userRepository,
@@ -48,13 +51,26 @@ public class ProfileServiceImpl implements ProfileService {
             MembershipRepository membershipRepository,
             TrainerRepository trainerRepository,
             PasswordEncoder passwordEncoder,
-            AuthService authService) {
+            AuthService authService,
+            JdbcTemplate jdbcTemplate) {
         this.userRepository = userRepository;
         this.memberRepository = memberRepository;
         this.membershipRepository = membershipRepository;
         this.trainerRepository = trainerRepository;
         this.passwordEncoder = passwordEncoder;
         this.authService = authService;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @PostConstruct
+    void ensureTextColumnsOnPostgres() {
+        try (var conn = jdbcTemplate.getDataSource() != null ? jdbcTemplate.getDataSource().getConnection() : null) {
+            if (conn != null && "PostgreSQL".equalsIgnoreCase(conn.getMetaData().getDatabaseProductName())) {
+                jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN avatar TYPE TEXT");
+                jdbcTemplate.execute("ALTER TABLE users ALTER COLUMN profile_image TYPE TEXT");
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override
@@ -271,7 +287,9 @@ public class ProfileServiceImpl implements ProfileService {
                     }
                 } catch (IllegalArgumentException ignored) {
                     if (strPrincipal.contains("@")) {
-                        Optional<User> userOpt = userRepository.findByEmail(strPrincipal.trim());
+                        String emailTrimmed = strPrincipal.trim();
+                        Optional<User> userOpt = userRepository.findByEmail(emailTrimmed)
+                                .or(() -> userRepository.findByEmailIgnoreCase(emailTrimmed));
                         if (userOpt.isPresent()) {
                             return userOpt.get();
                         }
@@ -284,7 +302,9 @@ public class ProfileServiceImpl implements ProfileService {
         if (request != null) {
             String tenantEmail = getHeaderEmail(request);
             if (tenantEmail != null && !tenantEmail.isBlank()) {
-                Optional<User> userOpt = userRepository.findByEmail(tenantEmail.trim().toLowerCase());
+                String cleanTenant = tenantEmail.trim();
+                Optional<User> userOpt = userRepository.findByEmail(cleanTenant.toLowerCase())
+                        .or(() -> userRepository.findByEmailIgnoreCase(cleanTenant));
                 if (userOpt.isPresent()) {
                     return userOpt.get();
                 }

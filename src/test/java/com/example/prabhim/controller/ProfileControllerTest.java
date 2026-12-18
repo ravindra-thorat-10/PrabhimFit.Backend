@@ -344,6 +344,37 @@ class ProfileControllerTest {
                 .andExpect(jsonPath("$.data", hasSize(6)));
     }
 
+    @Test
+    @DisplayName("12. PUT /api/v1/profile supports long base64 avatar (>255 chars) and AdminProfile aliases")
+    void testUpdateProfileWithLongAvatarAndFrontendAliases() throws Exception {
+        String accessToken = createAndLoginUser("longavatar@prabhimfit.com", "LongPass123!", "Arti", "Lande");
+        String longDataUriAvatar = "data:image/jpeg;base64," + "A".repeat(600);
+
+        Map<String, Object> payload = Map.of(
+                "fullName", "Arti Lande",
+                "phone", "9876543210",
+                "designation", "Owner",
+                "adminCode", "ADM-2026-01",
+                "residentialAddress", "Pune, Maharashtra",
+                "secondaryContactName", "Rohan Lande",
+                "secondaryContactPhone", "9123456780",
+                "secondaryContactRole", "Family",
+                "avatar", longDataUriAvatar,
+                "profileImage", longDataUriAvatar
+        );
+
+        mockMvc.perform(put("/api/v1/profile")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.avatar", is(longDataUriAvatar)))
+                .andExpect(jsonPath("$.data.profile_image", is(longDataUriAvatar)))
+                .andExpect(jsonPath("$.data.address", is("Pune, Maharashtra")))
+                .andExpect(jsonPath("$.data.admin_id", is("ADM-2026-01")));
+    }
+
     private String createAndLoginUser(String email, String password, String firstName, String lastName) throws Exception {
         RegisterRequest registerReq = new RegisterRequest();
         registerReq.setEmail(email);
