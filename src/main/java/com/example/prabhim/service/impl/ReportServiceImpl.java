@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -22,12 +23,14 @@ import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Payment;
 import com.example.prabhim.entity.Trainer;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.enums.MemberStatus;
 import com.example.prabhim.entity.enums.PaymentStatus;
 import com.example.prabhim.repository.AttendanceRepository;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.PaymentRepository;
 import com.example.prabhim.repository.TrainerRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.ReportService;
 
 @Service
@@ -37,6 +40,7 @@ public class ReportServiceImpl implements ReportService {
     private final PaymentRepository paymentRepository;
     private final AttendanceRepository attendanceRepository;
     private final TrainerRepository trainerRepository;
+    private final TenantContext tenantContext;
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -44,20 +48,25 @@ public class ReportServiceImpl implements ReportService {
     public ReportServiceImpl(MemberRepository memberRepository,
                              PaymentRepository paymentRepository,
                              AttendanceRepository attendanceRepository,
-                             TrainerRepository trainerRepository) {
+                             TrainerRepository trainerRepository,
+                             TenantContext tenantContext) {
         this.memberRepository = memberRepository;
         this.paymentRepository = paymentRepository;
         this.attendanceRepository = attendanceRepository;
         this.trainerRepository = trainerRepository;
+        this.tenantContext = tenantContext;
     }
 
     @Override
     @Transactional(readOnly = true)
     public StudioAnalyticsReportResponse getStudioAnalyticsReport(LocalDate startDate, LocalDate endDate, PaymentStatus status, String paymentMethod) {
-        // 1. Members metrics
-        long totalMembers = memberRepository.count();
-        long activeMembers = memberRepository.countByStatus(MemberStatus.ACTIVE);
-        long expiredMembers = memberRepository.countByStatus(MemberStatus.EXPIRED);
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
+
+        // 1. Members metrics (strictly scoped to current account)
+        long totalMembers = memberRepository.countByUserId(userId);
+        long activeMembers = memberRepository.countByUserIdAndStatus(userId, MemberStatus.ACTIVE);
+        long expiredMembers = memberRepository.countByUserIdAndStatus(userId, MemberStatus.EXPIRED);
         long pendingMembers = Math.max(0, totalMembers - activeMembers - expiredMembers);
         double retentionRate = totalMembers > 0
                 ? BigDecimal.valueOf((double) activeMembers / totalMembers * 100).setScale(2, RoundingMode.HALF_UP).doubleValue()
@@ -66,15 +75,16 @@ public class ReportServiceImpl implements ReportService {
                 totalMembers, activeMembers, expiredMembers, pendingMembers, retentionRate
         );
 
-        // 2. Revenue metrics
+        // 2. Revenue metrics (strictly scoped to current account)
         List<Payment> allPayments;
         if (startDate != null && endDate != null) {
-            allPayments = paymentRepository.findByPaymentDateBetweenOrderByPaymentDateDesc(
+            allPayments = paymentRepository.findByUserIdAndPaymentDateBetweenOrderByPaymentDateDesc(
+                    userId,
                     startDate.atStartOfDay(),
                     endDate.atTime(LocalTime.MAX)
             );
         } else {
-            allPayments = paymentRepository.findAllByOrderByPaymentDateDesc();
+            allPayments = paymentRepository.findByUserIdOrderByPaymentDateDesc(userId);
         }
 
         List<Payment> filteredPayments = allPayments.stream()
@@ -103,10 +113,11 @@ public class ReportServiceImpl implements ReportService {
         }
         StudioAnalyticsReportResponse.RevenueMetric revenueMetric = new StudioAnalyticsReportResponse.RevenueMetric(totalRevenue, monthlyTrend);
 
-        // 3. Attendance metrics (last 7 days)
+        // 3. Attendance metrics (last 7 days, strictly scoped to current account)
         LocalDate start7Days = LocalDate.now().minusDays(6);
         LocalDate endToday = LocalDate.now();
-        List<Attendance> recentAttendance = attendanceRepository.findByCheckInTimeBetweenOrderByCheckInTimeDesc(
+        List<Attendance> recentAttendance = attendanceRepository.findByUserIdAndCheckInTimeBetweenOrderByCheckInTimeDesc(
+                userId,
                 start7Days.atStartOfDay(),
                 endToday.atTime(LocalTime.MAX)
         );
@@ -126,9 +137,9 @@ public class ReportServiceImpl implements ReportService {
                 avgDaily, "—", dailyTrend
         );
 
-        // 4. Trainers workload roster
-        List<Trainer> trainers = trainerRepository.findAll();
-        List<Member> membersList = memberRepository.findAll();
+        // 4. Trainers workload roster (strictly scoped to current account)
+        List<Trainer> trainers = trainerRepository.findByUserId(userId);
+        List<Member> membersList = memberRepository.findByUserId(userId);
         List<StudioAnalyticsReportResponse.TrainerRosterItem> roster = new ArrayList<>();
 
         for (int idx = 0; idx < trainers.size(); idx++) {
@@ -161,7 +172,8 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public byte[] exportMembersCsv() {
-        List<Member> members = memberRepository.findAll();
+        User currentUser = tenantContext.requireCurrentUser();
+        List<Member> members = memberRepository.findByUserId(currentUser.getId());
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (PrintWriter writer = new PrintWriter(baos, true, StandardCharsets.UTF_8)) {
             writer.println("Member Code,Full Name,Status,Plan,Phone,Join Date");
@@ -189,14 +201,17 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public byte[] exportPaymentsCsv(LocalDate startDate, LocalDate endDate, PaymentStatus status, String paymentMethod) {
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
         List<Payment> allPayments;
         if (startDate != null && endDate != null) {
-            allPayments = paymentRepository.findByPaymentDateBetweenOrderByPaymentDateDesc(
+            allPayments = paymentRepository.findByUserIdAndPaymentDateBetweenOrderByPaymentDateDesc(
+                    userId,
                     startDate.atStartOfDay(),
                     endDate.atTime(LocalTime.MAX)
             );
         } else {
-            allPayments = paymentRepository.findAllByOrderByPaymentDateDesc();
+            allPayments = paymentRepository.findByUserIdOrderByPaymentDateDesc(userId);
         }
 
         List<Payment> filteredPayments = allPayments.stream()
@@ -236,8 +251,10 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public byte[] exportTrainersCsv() {
-        List<Trainer> trainers = trainerRepository.findAll();
-        List<Member> membersList = memberRepository.findAll();
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
+        List<Trainer> trainers = trainerRepository.findByUserId(userId);
+        List<Member> membersList = memberRepository.findByUserId(userId);
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (PrintWriter writer = new PrintWriter(baos, true, StandardCharsets.UTF_8)) {
@@ -275,10 +292,12 @@ public class ReportServiceImpl implements ReportService {
     @Override
     @Transactional(readOnly = true)
     public byte[] exportAttendanceReportCsv(LocalDate startDate, LocalDate endDate) {
+        User currentUser = tenantContext.requireCurrentUser();
         if (startDate == null) startDate = LocalDate.now().minusDays(29);
         if (endDate == null) endDate = LocalDate.now();
 
-        List<Attendance> attendances = attendanceRepository.findByCheckInTimeBetweenOrderByCheckInTimeDesc(
+        List<Attendance> attendances = attendanceRepository.findByUserIdAndCheckInTimeBetweenOrderByCheckInTimeDesc(
+                currentUser.getId(),
                 startDate.atStartOfDay(),
                 endDate.atTime(LocalTime.MAX)
         );

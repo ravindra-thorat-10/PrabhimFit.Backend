@@ -22,15 +22,26 @@ public interface TrainerRepository extends JpaRepository<Trainer, UUID>, JpaSpec
 
     Optional<Trainer> findByEmailIgnoreCase(String email);
 
+    Optional<Trainer> findFirstByUserIdAndEmailIgnoreCase(UUID userId, String email);
+
     boolean existsByEmailIgnoreCase(String email);
 
+    boolean existsByUserIdAndEmailIgnoreCase(UUID userId, String email);
+
     Optional<Trainer> findByTrainerCode(String trainerCode);
+
+    Optional<Trainer> findFirstByUserIdAndTrainerCodeIgnoreCase(UUID userId, String trainerCode);
 
     Optional<Trainer> findTopByOrderByTrainerCodeDesc();
 
     List<Trainer> findByStatusOrderByFullNameAsc(String status);
 
+    List<Trainer> findByUserId(UUID userId);
+
+    List<Trainer> findByUserIdAndStatusIgnoreCaseOrderByFullNameAsc(UUID userId, String status);
+
     @Query("SELECT t FROM Trainer t WHERE " +
+            "t.user.id = :userId AND " +
             "(:search IS NULL OR :search = '' OR " +
             "LOWER(t.fullName) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
             "LOWER(t.email) LIKE LOWER(CONCAT('%', :search, '%')) OR " +
@@ -39,14 +50,25 @@ public interface TrainerRepository extends JpaRepository<Trainer, UUID>, JpaSpec
             "t.phone LIKE CONCAT('%', :search, '%')) AND " +
             "(:status IS NULL OR :status = '' OR UPPER(t.status) = UPPER(:status)) AND " +
             "(:specialization IS NULL OR :specialization = '' OR LOWER(t.specialization) LIKE LOWER(CONCAT('%', :specialization, '%')))")
-    Page<Trainer> searchTrainers(
+    Page<Trainer> searchTrainersByUserId(
+            @Param("userId") UUID userId,
             @Param("search") String search,
             @Param("status") String status,
             @Param("specialization") String specialization,
             Pageable pageable
     );
 
+    long countByUserId(UUID userId);
+
     long countByStatusIgnoreCase(String status);
+
+    long countByUserIdAndStatusIgnoreCase(UUID userId, String status);
+
+    @Query("SELECT COALESCE(SUM(t.monthlySalary), 0) FROM Trainer t WHERE t.user.id = :userId AND UPPER(t.status) = 'ACTIVE'")
+    BigDecimal sumActiveMonthlySalaryByUserId(@Param("userId") UUID userId);
+
+    @Query("SELECT COALESCE(SUM(t.monthlySalary), 0) FROM Trainer t WHERE t.user.id = :userId")
+    BigDecimal sumTotalMonthlyPayrollByUserId(@Param("userId") UUID userId);
 
     @Query("SELECT COALESCE(SUM(t.monthlySalary), 0) FROM Trainer t WHERE UPPER(t.status) = 'ACTIVE'")
     BigDecimal sumActiveMonthlySalary();

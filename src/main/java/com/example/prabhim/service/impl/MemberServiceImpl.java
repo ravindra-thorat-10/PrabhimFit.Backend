@@ -57,8 +57,10 @@ import com.example.prabhim.repository.MembershipPlanRepository;
 import com.example.prabhim.repository.MembershipRepository;
 import com.example.prabhim.repository.PaymentRepository;
 import com.example.prabhim.repository.PtSessionRepository;
+import com.example.prabhim.repository.TrainerRepository;
 import com.example.prabhim.repository.UserRepository;
 import com.example.prabhim.repository.WorkoutLogRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.MemberService;
 import com.example.prabhim.specification.MemberSpecification;
 
@@ -76,7 +78,9 @@ public class MemberServiceImpl implements MemberService {
     private final BodyMeasurementRepository bodyMeasurementRepository;
     private final PtSessionRepository ptSessionRepository;
     private final MemberActivityLogRepository memberActivityLogRepository;
+    private final TrainerRepository trainerRepository;
     private final UserRepository userRepository;
+    private final TenantContext tenantContext;
 
     public MemberServiceImpl(
             MemberRepository memberRepository,
@@ -89,7 +93,9 @@ public class MemberServiceImpl implements MemberService {
             BodyMeasurementRepository bodyMeasurementRepository,
             PtSessionRepository ptSessionRepository,
             MemberActivityLogRepository memberActivityLogRepository,
-            UserRepository userRepository) {
+            TrainerRepository trainerRepository,
+            UserRepository userRepository,
+            TenantContext tenantContext) {
         this.memberRepository = memberRepository;
         this.membershipRepository = membershipRepository;
         this.membershipPlanRepository = membershipPlanRepository;
@@ -100,30 +106,35 @@ public class MemberServiceImpl implements MemberService {
         this.bodyMeasurementRepository = bodyMeasurementRepository;
         this.ptSessionRepository = ptSessionRepository;
         this.memberActivityLogRepository = memberActivityLogRepository;
+        this.trainerRepository = trainerRepository;
         this.userRepository = userRepository;
+        this.tenantContext = tenantContext;
     }
 
     @Override
     public MemberResponse createMember(MemberCreateRequest request, UUID actorUserId) {
-        if (memberRepository.existsByEmail(request.getEmail())) {
+        User currentUser = resolveCurrentUser(actorUserId);
+        String email = request.getEmail().trim().toLowerCase();
+        if (memberRepository.existsByUserIdAndEmailIgnoreCase(currentUser.getId(), email)) {
             throw new MemberAlreadyExistsException("Member with email " + request.getEmail() + " already exists");
         }
 
         String memberCode = request.getMemberCode();
         if (memberCode == null || memberCode.trim().isEmpty()) {
-            memberCode = generateNextMemberCode();
+            memberCode = generateNextMemberCode(currentUser.getId());
         } else {
             memberCode = memberCode.trim();
-            if (memberRepository.existsByMemberCode(memberCode)) {
+            if (memberRepository.existsByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), memberCode)) {
                 throw new MemberAlreadyExistsException("Member code " + memberCode + " is already in use");
             }
         }
 
         Member member = new Member();
+        member.setUser(currentUser);
         member.setMemberCode(memberCode);
         member.setFirstName(request.getFirstName() != null ? request.getFirstName().trim() : "Member");
         member.setLastName(request.getLastName() != null ? request.getLastName().trim() : "");
-        member.setEmail(request.getEmail().trim().toLowerCase());
+        member.setEmail(email);
         member.setPhone(request.getPhone());
         member.setDateOfBirth(request.getDateOfBirth());
         member.setGender(request.getGender());
@@ -134,9 +145,8 @@ public class MemberServiceImpl implements MemberService {
         member.setStatus(request.getStatus() != null ? request.getStatus() : MemberStatus.ACTIVE);
         member.setProfileImage(request.getProfileImage());
 
-        if (request.getTrainerId() != null) {
-            User trainer = userRepository.findById(request.getTrainerId()).orElse(null);
-            member.setTrainer(trainer);
+        if (request.getTrainerId() != null && request.getTrainerId().equals(currentUser.getId())) {
+            member.setTrainer(currentUser);
         }
 
         Member savedMember = memberRepository.save(member);
@@ -169,6 +179,7 @@ public class MemberServiceImpl implements MemberService {
                 amount = BigDecimal.ZERO;
             }
             Payment payment = new Payment();
+            payment.setUser(currentUser);
             payment.setMember(savedMember);
             payment.setAmount(amount);
             payment.setPaymentDate(LocalDateTime.now());
@@ -204,8 +215,9 @@ public class MemberServiceImpl implements MemberService {
             Gender gender,
             Pageable pageable) {
 
+        User currentUser = tenantContext.requireCurrentUser();
         Specification<Member> spec = MemberSpecification.filter(
-                search, status, trainerId, membershipPlan, membershipStatus, startDate, endDate, gender
+                currentUser, search, status, trainerId, membershipPlan, membershipStatus, startDate, endDate, gender
         );
 
         Page<Member> memberPage = memberRepository.findAll(spec, pageable);
@@ -225,8 +237,8 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public MemberResponse getMemberById(UUID id) {
-        Member member = memberRepository.findById(id)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        Member member = findOwnedMemberOrThrow(id, currentUser);
 
         Membership latestMembership = membershipRepository.findLatestMembershipByMemberId(member.getId()).orElse(null);
         MembershipDto planDto = MembershipDto.fromEntity(latestMembership);
@@ -235,12 +247,13 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     public MemberResponse updateMember(UUID id, MemberUpdateRequest request, UUID actorUserId) {
-        Member member = memberRepository.findById(id)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + id));
+        User currentUser = resolveCurrentUser(actorUserId);
+        Member member = findOwnedMemberOrThrow(id, currentUser);
 
         if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
             String newEmail = request.getEmail().trim().toLowerCase();
-            if (!member.getEmail().equalsIgnoreCase(newEmail) && memberRepository.existsByEmail(newEmail)) {
+            if (!member.getEmail().equalsIgnoreCase(newEmail)
+                    && memberRepository.existsByUserIdAndEmailIgnoreCase(currentUser.getId(), newEmail)) {
                 throw new MemberAlreadyExistsException("Member with email " + newEmail + " already exists");
             }
             member.setEmail(newEmail);
@@ -248,7 +261,8 @@ public class MemberServiceImpl implements MemberService {
 
         if (request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
             String newCode = request.getMemberCode().trim();
-            if (!member.getMemberCode().equalsIgnoreCase(newCode) && memberRepository.existsByMemberCode(newCode)) {
+            if (!member.getMemberCode().equalsIgnoreCase(newCode)
+                    && memberRepository.existsByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), newCode)) {
                 throw new MemberAlreadyExistsException("Member code " + newCode + " is already in use");
             }
             member.setMemberCode(newCode);
@@ -288,9 +302,8 @@ public class MemberServiceImpl implements MemberService {
             member.setProfileImage(request.getProfileImage());
         }
 
-        if (request.getTrainerId() != null) {
-            User trainer = userRepository.findById(request.getTrainerId()).orElse(null);
-            member.setTrainer(trainer);
+        if (request.getTrainerId() != null && request.getTrainerId().equals(currentUser.getId())) {
+            member.setTrainer(currentUser);
         }
 
         Member updated = memberRepository.save(member);
@@ -342,12 +355,13 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     public MemberResponse patchMember(UUID id, MemberPatchRequest request, UUID actorUserId) {
-        Member member = memberRepository.findById(id)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + id));
+        User currentUser = resolveCurrentUser(actorUserId);
+        Member member = findOwnedMemberOrThrow(id, currentUser);
 
         if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
             String newEmail = request.getEmail().trim().toLowerCase();
-            if (!member.getEmail().equalsIgnoreCase(newEmail) && memberRepository.existsByEmail(newEmail)) {
+            if (!member.getEmail().equalsIgnoreCase(newEmail)
+                    && memberRepository.existsByUserIdAndEmailIgnoreCase(currentUser.getId(), newEmail)) {
                 throw new MemberAlreadyExistsException("Member with email " + newEmail + " already exists");
             }
             member.setEmail(newEmail);
@@ -355,7 +369,8 @@ public class MemberServiceImpl implements MemberService {
 
         if (request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
             String newCode = request.getMemberCode().trim();
-            if (!member.getMemberCode().equalsIgnoreCase(newCode) && memberRepository.existsByMemberCode(newCode)) {
+            if (!member.getMemberCode().equalsIgnoreCase(newCode)
+                    && memberRepository.existsByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), newCode)) {
                 throw new MemberAlreadyExistsException("Member code " + newCode + " is already in use");
             }
             member.setMemberCode(newCode);
@@ -394,9 +409,8 @@ public class MemberServiceImpl implements MemberService {
         if (request.getProfileImage() != null) {
             member.setProfileImage(request.getProfileImage());
         }
-        if (request.getTrainerId() != null) {
-            User trainer = userRepository.findById(request.getTrainerId()).orElse(null);
-            member.setTrainer(trainer);
+        if (request.getTrainerId() != null && request.getTrainerId().equals(currentUser.getId())) {
+            member.setTrainer(currentUser);
         }
 
         Member updated = memberRepository.save(member);
@@ -448,8 +462,8 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     public void deleteMember(UUID id, UUID actorUserId) {
-        Member member = memberRepository.findById(id)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + id));
+        User currentUser = resolveCurrentUser(actorUserId);
+        Member member = findOwnedMemberOrThrow(id, currentUser);
 
         // Cascade delete child entities
         membershipRepository.deleteByMemberId(id);
@@ -467,8 +481,8 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public MemberProfileResponse getMemberProfile(UUID id) {
-        Member member = memberRepository.findById(id)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        Member member = findOwnedMemberOrThrow(id, currentUser);
 
         // 1. Current Membership Plan
         Membership latestMembership = membershipRepository.findLatestMembershipByMemberId(id).orElse(null);
@@ -562,14 +576,18 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public MemberStatsResponse getMemberStats() {
-        long totalRecords = memberRepository.count();
-        long activeSubscriptions = membershipRepository.countByStatus(MembershipStatus.ACTIVE);
-        long expiring7Days = membershipRepository.countExpiringBetween(LocalDate.now(), LocalDate.now().plusDays(7));
-        long temporaryHolds = memberRepository.countByStatus(MemberStatus.FROZEN) + memberRepository.countByStatus(MemberStatus.SUSPENDED);
-        long lapsedMemberships = memberRepository.countByStatus(MemberStatus.INACTIVE) + memberRepository.countByStatus(MemberStatus.EXPIRED);
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
+        long totalRecords = memberRepository.countByUserId(userId);
+        long activeSubscriptions = membershipRepository.countByMemberUserIdAndStatus(userId, MembershipStatus.ACTIVE);
+        long expiring7Days = membershipRepository.countExpiringBetweenByUserId(userId, LocalDate.now(), LocalDate.now().plusDays(7));
+        long temporaryHolds = memberRepository.countByUserIdAndStatus(userId, MemberStatus.FROZEN)
+                + memberRepository.countByUserIdAndStatus(userId, MemberStatus.SUSPENDED);
+        long lapsedMemberships = memberRepository.countByUserIdAndStatus(userId, MemberStatus.INACTIVE)
+                + memberRepository.countByUserIdAndStatus(userId, MemberStatus.EXPIRED);
 
         if (activeSubscriptions == 0) {
-            activeSubscriptions = memberRepository.countByStatus(MemberStatus.ACTIVE);
+            activeSubscriptions = memberRepository.countByUserIdAndStatus(userId, MemberStatus.ACTIVE);
         }
 
         Double activeGrowthPercentage = -8.4;
@@ -590,10 +608,11 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     public QuickCheckInResponse quickCheckIn(UUID memberId, QuickCheckInRequest request, UUID actorUserId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + memberId));
+        User currentUser = resolveCurrentUser(actorUserId);
+        Member member = findOwnedMemberOrThrow(memberId, currentUser);
 
         Attendance attendance = new Attendance();
+        attendance.setUser(currentUser);
         attendance.setMember(member);
         attendance.setCheckInTime(LocalDateTime.now());
         String facility = (request != null && request.getFacility() != null && !request.getFacility().trim().isEmpty())
@@ -626,8 +645,8 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     public MemberResponse renewMembership(UUID memberId, MemberRenewalRequest request, UUID actorUserId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + memberId));
+        User currentUser = resolveCurrentUser(actorUserId);
+        Member member = findOwnedMemberOrThrow(memberId, currentUser);
 
         Membership latestMembership = membershipRepository.findLatestMembershipByMemberId(memberId).orElse(null);
 
@@ -653,9 +672,11 @@ public class MemberServiceImpl implements MemberService {
             MembershipPlan foundPlan = null;
             try {
                 UUID planUuid = UUID.fromString(pId);
-                foundPlan = membershipPlanRepository.findById(planUuid).orElse(null);
+                foundPlan = membershipPlanRepository.findById(planUuid)
+                        .filter(p -> tenantContext.isOwnedBy(p.getUser(), p.getTenantId(), p.getCreatorEmail(), currentUser))
+                        .orElse(null);
             } catch (IllegalArgumentException ignored) {
-                foundPlan = membershipPlanRepository.findByNameIgnoreCase(pId).orElse(null);
+                foundPlan = membershipPlanRepository.findFirstByUserIdAndNameIgnoreCase(currentUser.getId(), pId).orElse(null);
             }
 
             if (foundPlan != null) {
@@ -698,6 +719,7 @@ public class MemberServiceImpl implements MemberService {
         // Record payment if price exists
         if (newMembership.getPrice() != null) {
             Payment payment = new Payment();
+            payment.setUser(currentUser);
             payment.setMember(member);
             payment.setAmount(newMembership.getPrice());
             payment.setPaymentDate(LocalDateTime.now());
@@ -726,12 +748,11 @@ public class MemberServiceImpl implements MemberService {
 
     @Override
     public MemberResponse assignTrainer(UUID memberId, UUID trainerId, UUID actorUserId) {
-        Member member = memberRepository.findById(memberId)
-                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + memberId));
+        User currentUser = resolveCurrentUser(actorUserId);
+        Member member = findOwnedMemberOrThrow(memberId, currentUser);
 
-        if (trainerId != null) {
-            User trainer = userRepository.findById(trainerId).orElse(null);
-            member.setTrainer(trainer);
+        if (trainerId != null && trainerId.equals(currentUser.getId())) {
+            member.setTrainer(currentUser);
         } else {
             member.setTrainer(null);
         }
@@ -762,24 +783,24 @@ public class MemberServiceImpl implements MemberService {
     @Override
     @Transactional(readOnly = true)
     public List<TrainerSummaryDto> getTrainers() {
-        List<User> trainers = userRepository.findByStaffTrueOrDesignationNotNullOrderByFirstNameAsc();
-        if (trainers.isEmpty()) {
-            trainers = userRepository.findAllByOrderByFirstNameAsc();
-        }
-        return trainers.stream().map(trainer -> new TrainerSummaryDto(
-                trainer.getId(),
-                trainer.getFirstName() + " " + (trainer.getLastName() != null ? trainer.getLastName() : "").trim(),
-                trainer.getEmail(),
-                trainer.getPhone(),
-                trainer.getDesignation(),
-                trainer.getAvatar() != null ? trainer.getAvatar() : trainer.getProfilePic()
-        )).collect(Collectors.toList());
+        User currentUser = tenantContext.requireCurrentUser();
+        return trainerRepository.findByUserId(currentUser.getId()).stream()
+                .map(trainer -> new TrainerSummaryDto(
+                        trainer.getId(),
+                        trainer.getFullName(),
+                        trainer.getEmail(),
+                        trainer.getPhone(),
+                        trainer.getSpecialization(),
+                        trainer.getAvatar()
+                ))
+                .collect(Collectors.toList());
     }
 
     @Override
     @Transactional(readOnly = true)
     public byte[] exportMembersCsv() {
-        List<Member> members = memberRepository.findAll();
+        User currentUser = tenantContext.requireCurrentUser();
+        List<Member> members = memberRepository.findByUserId(currentUser.getId());
         StringBuilder csv = new StringBuilder();
         csv.append("Member ID,First Name,Last Name,Email,Phone,Gender,Join Date,Status,Plan,Plan Start Date,Plan Expiry Date,Assigned Trainer\n");
 
@@ -811,14 +832,29 @@ public class MemberServiceImpl implements MemberService {
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private String generateNextMemberCode() {
-        long count = 1001 + memberRepository.count();
+    private String generateNextMemberCode(UUID userId) {
+        long count = 1001 + memberRepository.countByUserId(userId);
         String code = String.format("PF-%04d", count);
-        while (memberRepository.existsByMemberCode(code)) {
+        while (memberRepository.existsByUserIdAndMemberCodeIgnoreCase(userId, code)) {
             count++;
             code = String.format("PF-%04d", count);
         }
         return code;
+    }
+
+    private User resolveCurrentUser(UUID actorUserId) {
+        if (actorUserId != null) {
+            return userRepository.findById(actorUserId)
+                    .orElseGet(tenantContext::requireCurrentUser);
+        }
+        return tenantContext.requireCurrentUser();
+    }
+
+    private Member findOwnedMemberOrThrow(UUID id, User currentUser) {
+        Member member = memberRepository.findById(id)
+                .orElseThrow(() -> new MemberNotFoundException("Member not found with id: " + id));
+        tenantContext.verifyOwnership(member.getUser(), member.getTenantId(), member.getCreatorEmail(), currentUser, "member");
+        return member;
     }
 
     private String resolveActorName(UUID actorUserId) {

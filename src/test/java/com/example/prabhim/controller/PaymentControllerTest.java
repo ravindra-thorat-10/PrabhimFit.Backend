@@ -128,6 +128,7 @@ class PaymentControllerTest {
         this.authToken = json.get("data").get("access").asText();
 
         Member m = new Member();
+        m.setUser(user);
         m.setMemberCode("PF-5482");
         m.setFirstName("Amit");
         m.setLastName("");

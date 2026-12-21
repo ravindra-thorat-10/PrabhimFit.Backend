@@ -34,11 +34,16 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID>, J
 
     Optional<Attendance> findByClientId(UUID clientId);
 
+    Optional<Attendance> findFirstByClientIdAndUserId(UUID clientId, UUID userId);
+
     List<Attendance> findByTrainerId(UUID trainerId);
+
+    long countByUserId(UUID userId);
 
     @Query("SELECT a FROM Attendance a " +
             "LEFT JOIN a.member m " +
             "LEFT JOIN a.trainer t WHERE " +
+            "a.user.id = :userId AND " +
             "a.checkInTime BETWEEN :startOfDay AND :endOfDay AND " +
             "(:search IS NULL OR :search = '' OR " +
             "(m IS NOT NULL AND (" +
@@ -51,7 +56,8 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID>, J
             "COALESCE(t.phone, '') LIKE CONCAT('%', :search, '%')))) AND " +
             "(:status IS NULL OR :status = '' OR UPPER(:status) = 'ALL' OR UPPER(a.status) = UPPER(:status)) " +
             "ORDER BY a.checkInTime DESC")
-    Page<Attendance> findByFilters(
+    Page<Attendance> findByFiltersAndUserId(
+            @Param("userId") UUID userId,
             @Param("startOfDay") LocalDateTime startOfDay,
             @Param("endOfDay") LocalDateTime endOfDay,
             @Param("search") String search,
@@ -60,16 +66,26 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID>, J
     );
 
     @Query("SELECT a FROM Attendance a WHERE " +
+            "a.user.id = :userId AND " +
             "a.checkInTime BETWEEN :startOfDay AND :endOfDay " +
             "ORDER BY a.checkInTime DESC")
-    List<Attendance> findAllForExport(
+    List<Attendance> findAllForExportByUserId(
+            @Param("userId") UUID userId,
             @Param("startOfDay") LocalDateTime startOfDay,
             @Param("endOfDay") LocalDateTime endOfDay
     );
 
+    List<Attendance> findByUserIdAndCheckInTimeBetweenOrderByCheckInTimeDesc(UUID userId, LocalDateTime start, LocalDateTime end);
+
     List<Attendance> findByCheckInTimeBetweenOrderByCheckInTimeDesc(LocalDateTime start, LocalDateTime end);
 
     long countByCheckInTimeBetween(LocalDateTime start, LocalDateTime end);
+
+    @Query("SELECT COUNT(a) FROM Attendance a WHERE a.user.id = :userId AND a.checkInTime BETWEEN :startOfDay AND :endOfDay AND UPPER(a.status) = 'PRESENT'")
+    long countOnTimeCheckInsBetweenByUserId(@Param("userId") UUID userId, @Param("startOfDay") LocalDateTime startOfDay, @Param("endOfDay") LocalDateTime endOfDay);
+
+    @Query("SELECT COUNT(a) FROM Attendance a WHERE a.user.id = :userId AND a.checkInTime BETWEEN :startOfDay AND :endOfDay AND UPPER(a.status) = 'LATE'")
+    long countLateArrivalsBetweenByUserId(@Param("userId") UUID userId, @Param("startOfDay") LocalDateTime startOfDay, @Param("endOfDay") LocalDateTime endOfDay);
 
     @Query("SELECT COUNT(a) FROM Attendance a WHERE a.checkInTime BETWEEN :startOfDay AND :endOfDay AND UPPER(a.status) = 'PRESENT'")
     long countOnTimeCheckInsBetween(@Param("startOfDay") LocalDateTime startOfDay, @Param("endOfDay") LocalDateTime endOfDay);

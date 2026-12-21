@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +21,7 @@ import com.example.prabhim.dto.trainer.TrainerUpdateRequest;
 import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.DietPlan;
 import com.example.prabhim.entity.Trainer;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.WorkoutRoutine;
 import com.example.prabhim.exception.TrainerAlreadyExistsException;
 import com.example.prabhim.exception.TrainerNotFoundException;
@@ -29,9 +31,8 @@ import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.TrainerRepository;
 import com.example.prabhim.repository.UserRepository;
 import com.example.prabhim.repository.WorkoutRoutineRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.TrainerService;
-
-import jakarta.annotation.PostConstruct;
 
 @Service
 @Transactional
@@ -43,6 +44,10 @@ public class TrainerServiceImpl implements TrainerService {
     private final DietPlanRepository dietPlanRepository;
     private final WorkoutRoutineRepository workoutRoutineRepository;
     private final AttendanceRepository attendanceRepository;
+    private final TenantContext tenantContext;
+
+    @Value("${app.seed-demo-data:false}")
+    private boolean seedDemoData;
 
     public TrainerServiceImpl(
             TrainerRepository trainerRepository,
@@ -50,19 +55,34 @@ public class TrainerServiceImpl implements TrainerService {
             UserRepository userRepository,
             DietPlanRepository dietPlanRepository,
             WorkoutRoutineRepository workoutRoutineRepository,
-            AttendanceRepository attendanceRepository) {
+            AttendanceRepository attendanceRepository,
+            TenantContext tenantContext) {
         this.trainerRepository = trainerRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
         this.dietPlanRepository = dietPlanRepository;
         this.workoutRoutineRepository = workoutRoutineRepository;
         this.attendanceRepository = attendanceRepository;
+        this.tenantContext = tenantContext;
     }
 
-    @PostConstruct
     @Override
     public void seedDefaultTrainersIfEmpty() {
-        if (trainerRepository.count() == 0) {
+        if (!seedDemoData) {
+            return;
+        }
+        User currentUser = tenantContext.getCurrentUser().orElse(null);
+        if (currentUser == null) {
+            return;
+        }
+        seedDefaultTrainersForUser(currentUser);
+    }
+
+    private void seedDefaultTrainersForUser(User currentUser) {
+        if (!seedDemoData || currentUser == null) {
+            return;
+        }
+        if (trainerRepository.countByUserId(currentUser.getId()) == 0) {
             Trainer t1 = new Trainer(
                     "TR-101",
                     "Vikram Malhotra",
@@ -76,6 +96,7 @@ public class TrainerServiceImpl implements TrainerService {
                     "Certified CSCS trainer specializing in powerlifting, hypertrophy, and functional movement.",
                     "ACTIVE"
             );
+            t1.setUser(currentUser);
 
             Trainer t2 = new Trainer(
                     "TR-102",
@@ -90,6 +111,7 @@ public class TrainerServiceImpl implements TrainerService {
                     "Former national gymnast with expertise in mobility, calisthenics, and high-intensity metabolic conditioning.",
                     "ACTIVE"
             );
+            t2.setUser(currentUser);
 
             Trainer t3 = new Trainer(
                     "TR-103",
@@ -104,6 +126,7 @@ public class TrainerServiceImpl implements TrainerService {
                     "Kinesiologist focusing on joint health, corrective exercise patterns, and posture optimization.",
                     "ACTIVE"
             );
+            t3.setUser(currentUser);
 
             trainerRepository.saveAllAndFlush(List.of(t1, t2, t3));
         }
@@ -111,7 +134,8 @@ public class TrainerServiceImpl implements TrainerService {
 
     @Override
     public Page<TrainerResponse> getAllTrainers(String search, String status, String specialization, Pageable pageable) {
-        seedDefaultTrainersIfEmpty();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
 
         Pageable effectivePageable = pageable;
         if (pageable == null || pageable.getSort().isUnsorted()) {
@@ -122,29 +146,35 @@ public class TrainerServiceImpl implements TrainerService {
             );
         }
 
-        Page<Trainer> page = trainerRepository.searchTrainers(search, status, specialization, effectivePageable);
-        return page.map(this::mapToResponse);
+        Page<Trainer> page = trainerRepository.searchTrainersByUserId(
+                currentUser.getId(), search, status, specialization, effectivePageable);
+        return page.map(t -> mapToResponse(t, currentUser.getId()));
     }
 
     @Override
     public List<TrainerResponse> getActiveTrainers() {
-        seedDefaultTrainersIfEmpty();
-        List<Trainer> trainers = trainerRepository.findByStatusOrderByFullNameAsc("ACTIVE");
-        return trainers.stream().map(this::mapToResponse).collect(Collectors.toList());
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
+        List<Trainer> trainers = trainerRepository.findByUserIdAndStatusIgnoreCaseOrderByFullNameAsc(
+                currentUser.getId(), "ACTIVE");
+        return trainers.stream().map(t -> mapToResponse(t, currentUser.getId())).collect(Collectors.toList());
     }
 
     @Override
     public TrainerStatsResponse getTrainerStats() {
-        seedDefaultTrainersIfEmpty();
-        TrainerStatsResponse stats = new TrainerStatsResponse();
-        stats.setTotalTrainers(trainerRepository.count());
-        stats.setActiveTrainers(trainerRepository.countByStatusIgnoreCase("ACTIVE"));
-        stats.setOnLeaveTrainers(trainerRepository.countByStatusIgnoreCase("ON_LEAVE"));
-        stats.setInactiveTrainers(trainerRepository.countByStatusIgnoreCase("INACTIVE"));
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
+        UUID userId = currentUser.getId();
 
-        BigDecimal payroll = trainerRepository.sumActiveMonthlySalary();
+        TrainerStatsResponse stats = new TrainerStatsResponse();
+        stats.setTotalTrainers(trainerRepository.countByUserId(userId));
+        stats.setActiveTrainers(trainerRepository.countByUserIdAndStatusIgnoreCase(userId, "ACTIVE"));
+        stats.setOnLeaveTrainers(trainerRepository.countByUserIdAndStatusIgnoreCase(userId, "ON_LEAVE"));
+        stats.setInactiveTrainers(trainerRepository.countByUserIdAndStatusIgnoreCase(userId, "INACTIVE"));
+
+        BigDecimal payroll = trainerRepository.sumActiveMonthlySalaryByUserId(userId);
         if (payroll == null || payroll.compareTo(BigDecimal.ZERO) == 0) {
-            payroll = trainerRepository.sumTotalMonthlyPayroll();
+            payroll = trainerRepository.sumTotalMonthlyPayrollByUserId(userId);
         }
         stats.setTotalMonthlyPayroll(payroll != null ? payroll : BigDecimal.ZERO);
         stats.setAverageExperienceYears(4.0);
@@ -154,30 +184,34 @@ public class TrainerServiceImpl implements TrainerService {
 
     @Override
     public TrainerResponse getTrainerById(UUID id) {
-        seedDefaultTrainersIfEmpty();
-        Trainer trainer = trainerRepository.findById(id)
-                .orElseThrow(() -> new TrainerNotFoundException("Trainer not found with id: " + id));
-        return mapToResponse(trainer);
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
+        Trainer trainer = findOwnedTrainerOrThrow(id, currentUser);
+        return mapToResponse(trainer, currentUser.getId());
     }
 
     @Override
     public TrainerResponse getTrainerByCode(String code) {
-        Trainer trainer = trainerRepository.findByTrainerCode(code)
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
+        Trainer trainer = trainerRepository.findFirstByUserIdAndTrainerCodeIgnoreCase(currentUser.getId(), code)
                 .orElseThrow(() -> new TrainerNotFoundException("Trainer not found with code: " + code));
-        return mapToResponse(trainer);
+        return mapToResponse(trainer, currentUser.getId());
     }
 
     @Override
     public TrainerResponse createTrainer(TrainerCreateRequest request) {
-        seedDefaultTrainersIfEmpty();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
         String email = request.resolveEmail();
-        if (email != null && trainerRepository.existsByEmailIgnoreCase(email)) {
+        if (email != null && trainerRepository.existsByUserIdAndEmailIgnoreCase(currentUser.getId(), email)) {
             throw new TrainerAlreadyExistsException("Trainer with email '" + email + "' already exists");
         }
 
-        String code = generateNextTrainerCode();
+        String code = generateNextTrainerCode(currentUser.getId());
 
         Trainer trainer = new Trainer();
+        trainer.setUser(currentUser);
         trainer.setTrainerCode(code);
         trainer.setFullName(request.resolveFullName());
         trainer.setEmail(email != null ? email : (code.toLowerCase() + "@gym.com"));
@@ -194,17 +228,17 @@ public class TrainerServiceImpl implements TrainerService {
                 : "https://images.unsplash.com/photo-1568602471122-7832951cc4c5?w=150&auto=format&fit=crop&q=80");
 
         Trainer saved = trainerRepository.save(trainer);
-        return mapToResponse(saved);
+        return mapToResponse(saved, currentUser.getId());
     }
 
     @Override
     public TrainerResponse updateTrainer(UUID id, TrainerUpdateRequest request) {
-        Trainer trainer = trainerRepository.findById(id)
-                .orElseThrow(() -> new TrainerNotFoundException("Trainer not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        Trainer trainer = findOwnedTrainerOrThrow(id, currentUser);
 
         String newEmail = request.resolveEmail();
         if (newEmail != null && !newEmail.equalsIgnoreCase(trainer.getEmail())) {
-            if (trainerRepository.existsByEmailIgnoreCase(newEmail)) {
+            if (trainerRepository.existsByUserIdAndEmailIgnoreCase(currentUser.getId(), newEmail)) {
                 throw new TrainerAlreadyExistsException("Trainer with email '" + newEmail + "' already exists");
             }
             trainer.setEmail(newEmail);
@@ -251,13 +285,13 @@ public class TrainerServiceImpl implements TrainerService {
         }
 
         Trainer updated = trainerRepository.save(trainer);
-        return mapToResponse(updated);
+        return mapToResponse(updated, currentUser.getId());
     }
 
     @Override
     public void deleteTrainer(UUID id) {
-        Trainer trainer = trainerRepository.findById(id)
-                .orElseThrow(() -> new TrainerNotFoundException("Trainer not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        Trainer trainer = findOwnedTrainerOrThrow(id, currentUser);
         // Detach trainer FK references before deleting so linked plans/routines don't trigger constraint failures
         List<DietPlan> linkedDietPlans = dietPlanRepository.findByTrainerIdOrderByCreatedAtDesc(id);
         if (!linkedDietPlans.isEmpty()) {
@@ -277,21 +311,28 @@ public class TrainerServiceImpl implements TrainerService {
         trainerRepository.delete(trainer);
     }
 
-    private String generateNextTrainerCode() {
-        long count = trainerRepository.count();
+    private Trainer findOwnedTrainerOrThrow(UUID id, User currentUser) {
+        Trainer trainer = trainerRepository.findById(id)
+                .orElseThrow(() -> new TrainerNotFoundException("Trainer not found with id: " + id));
+        tenantContext.verifyOwnership(trainer.getUser(), trainer.getTenantId(), trainer.getCreatorEmail(), currentUser, "trainer");
+        return trainer;
+    }
+
+    private String generateNextTrainerCode(UUID userId) {
+        long count = trainerRepository.countByUserId(userId);
         long nextIndex = 101 + count;
         String candidate = "TR-" + nextIndex;
-        while (trainerRepository.findByTrainerCode(candidate).isPresent()) {
+        while (trainerRepository.findFirstByUserIdAndTrainerCodeIgnoreCase(userId, candidate).isPresent()) {
             nextIndex++;
             candidate = "TR-" + nextIndex;
         }
         return candidate;
     }
 
-    private TrainerResponse mapToResponse(Trainer trainer) {
+    private TrainerResponse mapToResponse(Trainer trainer, UUID userId) {
         long clientCount = 0;
         try {
-            clientCount = memberRepository.countByTrainerId(trainer.getId());
+            clientCount = memberRepository.countByUserIdAndTrainerId(userId, trainer.getId());
         } catch (Exception ignored) {
         }
         return TrainerResponse.fromEntity(trainer, clientCount);

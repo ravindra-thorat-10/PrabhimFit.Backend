@@ -71,16 +71,16 @@ public class TrainerResponse {
         resp.setAssignedMembersCount(assignedClientsCount);
         resp.setAssignedMembers(assignedClientsCount);
 
-        String email = "";
-        try {
-            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getName() != null && !auth.getName().equalsIgnoreCase("anonymousUser")) {
-                email = auth.getName();
-            }
-        } catch (Exception ignored) {}
-        resp.setTenantId(email);
-        resp.setCreatorEmail(email);
-        resp.setGymId(email);
+        String ownerEmail = trainer.getTenantId();
+        if (ownerEmail == null || ownerEmail.isBlank()) {
+            ownerEmail = trainer.getCreatorEmail();
+        }
+        if ((ownerEmail == null || ownerEmail.isBlank()) && trainer.getUser() != null && trainer.getUser().getEmail() != null) {
+            ownerEmail = trainer.getUser().getEmail().trim().toLowerCase();
+        }
+        resp.setTenantId(ownerEmail != null ? ownerEmail : "");
+        resp.setCreatorEmail(ownerEmail != null ? ownerEmail : "");
+        resp.setGymId(ownerEmail != null ? ownerEmail : "");
 
         resp.setCreatedAt(trainer.getCreatedAt());
         resp.setUpdatedAt(trainer.getUpdatedAt());

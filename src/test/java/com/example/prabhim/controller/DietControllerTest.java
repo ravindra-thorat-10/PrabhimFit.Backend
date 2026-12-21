@@ -215,20 +215,23 @@ class DietControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(req2))).andExpect(status().isCreated());
 
-        // GET all (permitAll)
-        mockMvc.perform(get("/api/v1/diets"))
+        // GET all (authenticated, scoped to current user)
+        mockMvc.perform(get("/api/v1/diets")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.totalElements", is(2)));
 
         // GET with search
-        mockMvc.perform(get("/api/v1/diets?search=Keto"))
+        mockMvc.perform(get("/api/v1/diets?search=Keto")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements", is(1)))
                 .andExpect(jsonPath("$.data.content[0].name", is("Keto Fat-Loss & Shred")));
 
         // GET stats
-        mockMvc.perform(get("/api/v1/diets/stats"))
+        mockMvc.perform(get("/api/v1/diets/stats")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.totalProtocols", is(2)))
@@ -280,7 +283,8 @@ class DietControllerTest {
                 .andExpect(jsonPath("$.success", is(true)));
 
         // Verify 404
-        mockMvc.perform(get("/api/v1/diets/" + dietId))
+        mockMvc.perform(get("/api/v1/diets/" + dietId)
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isNotFound());
     }
 }

@@ -2,7 +2,6 @@ package com.example.prabhim.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -86,31 +85,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/token/refresh/",
                                 "/api/v1/auth/reset-password",
                                 "/api/v1/auth/reset-password/",
-                                "/api/v1/reports/**",
-                                "/api/v1/analytics/**",
                                 "/error"
-                        ).permitAll()
-                        .requestMatchers(HttpMethod.GET,
-                                "/api/v1/members",
-                                "/api/v1/members/**",
-                                "/api/v1/member",
-                                "/api/v1/member/**",
-                                "/api/v1/membership-plans/**",
-                                "/api/v1/plans/**",
-                                "/api/v1/memberships/**",
-                                "/api/v1/trainers/**",
-                                "/api/v1/attendance/**",
-                                "/api/v1/workouts/**",
-                                "/api/v1/workout-routines/**",
-                                "/api/v1/workout-programs/**",
-                                "/api/v1/diets/**",
-                                "/api/v1/diet-plans/**",
-                                "/api/v1/nutritional-protocols/**",
-                                "/api/v1/payments/**",
-                                "/api/v1/invoices/**",
-                                "/api/v1/billing/**",
-                                "/api/v1/reports/**",
-                                "/api/v1/analytics/**"
                         ).permitAll()
                         .requestMatchers(
                                 "/api/v1/auth/logout/",

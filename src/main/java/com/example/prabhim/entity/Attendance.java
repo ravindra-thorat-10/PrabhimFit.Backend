@@ -24,6 +24,7 @@ public class Attendance {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id", nullable = true)
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.SET_NULL)
     private Member member;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -35,6 +36,17 @@ public class Attendance {
 
     @Column(name = "client_id")
     private UUID clientId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
+    private User user;
+
+    @Column(name = "tenant_id")
+    private String tenantId;
+
+    @Column(name = "creator_email")
+    private String creatorEmail;
 
     @Column(name = "check_in_time", nullable = false)
     private LocalDateTime checkInTime;
@@ -183,5 +195,34 @@ public class Attendance {
 
     public void setClientId(UUID clientId) {
         this.clientId = clientId;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public void setUser(User user) {
+        this.user = user;
+        if (user != null && user.getEmail() != null) {
+            String normalized = user.getEmail().trim().toLowerCase();
+            this.creatorEmail = normalized;
+            this.tenantId = normalized;
+        }
+    }
+
+    public String getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(String tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public String getCreatorEmail() {
+        return creatorEmail;
+    }
+
+    public void setCreatorEmail(String creatorEmail) {
+        this.creatorEmail = creatorEmail;
     }
 }

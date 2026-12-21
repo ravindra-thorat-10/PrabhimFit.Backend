@@ -103,16 +103,16 @@ public class AttendanceResponse {
         resp.setNotes(att.getNotes());
         resp.setCreatedAt(att.getCreatedAt());
 
-        String email = "";
-        try {
-            var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-            if (auth != null && auth.getName() != null && !auth.getName().equalsIgnoreCase("anonymousUser")) {
-                email = auth.getName();
-            }
-        } catch (Exception ignored) {}
-        resp.setTenantId(email);
-        resp.setCreatorEmail(email);
-        resp.setGymId(email);
+        String ownerEmail = att.getTenantId();
+        if (ownerEmail == null || ownerEmail.isBlank()) {
+            ownerEmail = att.getCreatorEmail();
+        }
+        if ((ownerEmail == null || ownerEmail.isBlank()) && att.getUser() != null && att.getUser().getEmail() != null) {
+            ownerEmail = att.getUser().getEmail().trim().toLowerCase();
+        }
+        resp.setTenantId(ownerEmail != null ? ownerEmail : "");
+        resp.setCreatorEmail(ownerEmail != null ? ownerEmail : "");
+        resp.setGymId(ownerEmail != null ? ownerEmail : "");
 
         return resp;
     }

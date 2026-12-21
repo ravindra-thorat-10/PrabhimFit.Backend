@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,14 +13,14 @@ import com.example.prabhim.dto.plan.MembershipPlanCreateRequest;
 import com.example.prabhim.dto.plan.MembershipPlanResponse;
 import com.example.prabhim.dto.plan.MembershipPlanUpdateRequest;
 import com.example.prabhim.entity.MembershipPlan;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.enums.MembershipStatus;
 import com.example.prabhim.exception.PlanAlreadyExistsException;
 import com.example.prabhim.exception.PlanNotFoundException;
 import com.example.prabhim.repository.MembershipPlanRepository;
 import com.example.prabhim.repository.MembershipRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.MembershipPlanService;
-
-import jakarta.annotation.PostConstruct;
 
 @Service
 @Transactional
@@ -27,18 +28,37 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
 
     private final MembershipPlanRepository membershipPlanRepository;
     private final MembershipRepository membershipRepository;
+    private final TenantContext tenantContext;
+
+    @Value("${app.seed-demo-data:false}")
+    private boolean seedDemoData;
 
     public MembershipPlanServiceImpl(
             MembershipPlanRepository membershipPlanRepository,
-            MembershipRepository membershipRepository) {
+            MembershipRepository membershipRepository,
+            TenantContext tenantContext) {
         this.membershipPlanRepository = membershipPlanRepository;
         this.membershipRepository = membershipRepository;
+        this.tenantContext = tenantContext;
     }
 
-    @PostConstruct
     @Override
     public void seedDefaultPlansIfEmpty() {
-        if (membershipPlanRepository.count() == 0) {
+        if (!seedDemoData) {
+            return;
+        }
+        User currentUser = tenantContext.getCurrentUser().orElse(null);
+        if (currentUser == null) {
+            return;
+        }
+        seedDefaultPlansForUser(currentUser);
+    }
+
+    private void seedDefaultPlansForUser(User currentUser) {
+        if (!seedDemoData || currentUser == null) {
+            return;
+        }
+        if (membershipPlanRepository.countByUserId(currentUser.getId()) == 0) {
             MembershipPlan basic = new MembershipPlan(
                     "Basic Fitness",
                     "Standard cardio and strength floor access with locker facility.",
@@ -47,6 +67,7 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
                     "Full Gym Floor Access, Locker Room & Shower, Cardio Deck & Free Weights, Free WiFi Access",
                     "ACTIVE"
             );
+            basic.setUser(currentUser);
 
             MembershipPlan standard = new MembershipPlan(
                     "Standard Pro",
@@ -56,6 +77,7 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
                     "All Basic Features, Quarterly Body Assessment, Custom Diet Plan, Sauna & Steam Bath, 2 Guest Passes",
                     "ACTIVE"
             );
+            standard.setUser(currentUser);
 
             MembershipPlan premium = new MembershipPlan(
                     "Premium Elite",
@@ -65,6 +87,7 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
                     "All Standard Features, Dedicated Personal Trainer, Bi-weekly Diet Updates, Turnstile RFID Priority Access, Unlimited Sauna Access, 5 Guest Passes",
                     "ACTIVE"
             );
+            premium.setUser(currentUser);
 
             MembershipPlan vip = new MembershipPlan(
                     "Annual VIP Athlete",
@@ -74,6 +97,7 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
                     "All Premium Features, Full Year Gym Access, Personal Nutritionist & Coach, Recovery Lounge Access, FitCore Athlete Welcome Kit, Merchandise 20% Discount",
                     "ACTIVE"
             );
+            vip.setUser(currentUser);
 
             membershipPlanRepository.saveAllAndFlush(List.of(basic, standard, premium, vip));
         }
@@ -81,38 +105,43 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
 
     @Override
     public List<MembershipPlanResponse> getAllPlans() {
-        seedDefaultPlansIfEmpty();
-        List<MembershipPlan> plans = membershipPlanRepository.findAllByOrderByPriceAsc();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultPlansForUser(currentUser);
+        List<MembershipPlan> plans = membershipPlanRepository.findByUserIdOrderByPriceAsc(currentUser.getId());
         return plans.stream()
-                .map(this::mapToResponse)
+                .map(p -> mapToResponse(p, currentUser.getId()))
                 .collect(Collectors.toList());
     }
 
     @Override
     public List<MembershipPlanResponse> getActivePlans() {
-        seedDefaultPlansIfEmpty();
-        List<MembershipPlan> plans = membershipPlanRepository.findByStatusOrderByPriceAsc("ACTIVE");
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultPlansForUser(currentUser);
+        List<MembershipPlan> plans = membershipPlanRepository.findByUserIdAndStatusIgnoreCaseOrderByPriceAsc(
+                currentUser.getId(), "ACTIVE");
         return plans.stream()
-                .map(this::mapToResponse)
+                .map(p -> mapToResponse(p, currentUser.getId()))
                 .collect(Collectors.toList());
     }
 
     @Override
     @Transactional(readOnly = true)
     public MembershipPlanResponse getPlanById(UUID id) {
-        MembershipPlan plan = membershipPlanRepository.findById(id)
-                .orElseThrow(() -> new PlanNotFoundException("Membership plan not found with id: " + id));
-        return mapToResponse(plan);
+        User currentUser = tenantContext.requireCurrentUser();
+        MembershipPlan plan = findOwnedPlanOrThrow(id, currentUser);
+        return mapToResponse(plan, currentUser.getId());
     }
 
     @Override
     public MembershipPlanResponse createPlan(MembershipPlanCreateRequest request) {
+        User currentUser = tenantContext.requireCurrentUser();
         String planName = request.resolveName();
-        if (membershipPlanRepository.existsByNameIgnoreCase(planName)) {
+        if (membershipPlanRepository.existsByUserIdAndNameIgnoreCase(currentUser.getId(), planName)) {
             throw new PlanAlreadyExistsException("Membership plan with name '" + planName + "' already exists");
         }
 
         MembershipPlan plan = new MembershipPlan();
+        plan.setUser(currentUser);
         plan.setName(planName);
         plan.setDescription(request.resolveDescription());
         plan.setPrice(request.getPrice() != null ? request.getPrice() : BigDecimal.ZERO);
@@ -121,17 +150,17 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
         plan.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "ACTIVE");
 
         MembershipPlan saved = membershipPlanRepository.save(plan);
-        return mapToResponse(saved);
+        return mapToResponse(saved, currentUser.getId());
     }
 
     @Override
     public MembershipPlanResponse updatePlan(UUID id, MembershipPlanUpdateRequest request) {
-        MembershipPlan plan = membershipPlanRepository.findById(id)
-                .orElseThrow(() -> new PlanNotFoundException("Membership plan not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        MembershipPlan plan = findOwnedPlanOrThrow(id, currentUser);
 
         String newName = request.resolveName();
         if (newName != null && !newName.equalsIgnoreCase(plan.getName())) {
-            if (membershipPlanRepository.existsByNameIgnoreCase(newName)) {
+            if (membershipPlanRepository.existsByUserIdAndNameIgnoreCase(currentUser.getId(), newName)) {
                 throw new PlanAlreadyExistsException("Membership plan with name '" + newName + "' already exists");
             }
             plan.setName(newName);
@@ -158,20 +187,28 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
         }
 
         MembershipPlan updated = membershipPlanRepository.save(plan);
-        return mapToResponse(updated);
+        return mapToResponse(updated, currentUser.getId());
     }
 
     @Override
     public void deletePlan(UUID id) {
-        MembershipPlan plan = membershipPlanRepository.findById(id)
-                .orElseThrow(() -> new PlanNotFoundException("Membership plan not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        MembershipPlan plan = findOwnedPlanOrThrow(id, currentUser);
         membershipPlanRepository.delete(plan);
     }
 
-    private MembershipPlanResponse mapToResponse(MembershipPlan plan) {
+    private MembershipPlan findOwnedPlanOrThrow(UUID id, User currentUser) {
+        MembershipPlan plan = membershipPlanRepository.findById(id)
+                .orElseThrow(() -> new PlanNotFoundException("Membership plan not found with id: " + id));
+        tenantContext.verifyOwnership(plan.getUser(), plan.getTenantId(), plan.getCreatorEmail(), currentUser, "membership plan");
+        return plan;
+    }
+
+    private MembershipPlanResponse mapToResponse(MembershipPlan plan, UUID userId) {
         long activeCount = 0;
         try {
-            activeCount = membershipRepository.countByPlanNameIgnoreCaseAndStatus(plan.getName(), MembershipStatus.ACTIVE);
+            activeCount = membershipRepository.countByMemberUserIdAndPlanNameIgnoreCaseAndStatus(
+                    userId, plan.getName(), MembershipStatus.ACTIVE);
         } catch (Exception ignored) {
         }
         return MembershipPlanResponse.fromEntity(plan, activeCount);
