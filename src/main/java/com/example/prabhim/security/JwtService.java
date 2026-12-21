@@ -2,9 +2,13 @@ package com.example.prabhim.security;
 
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Date;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -20,20 +24,39 @@ import io.jsonwebtoken.security.Keys;
 @Service
 public class JwtService {
 
+    private static final Logger log = LoggerFactory.getLogger(JwtService.class);
+
     private final Key key;
     private final SessionRepository sessionRepository;
 
-    private final long accessTokenValidity = 15 * 60 * 1000L; // 15 minutes
-    private final long refreshTokenValidity = 7 * 24 * 60 * 60 * 1000L; // 7 days
+    private final long accessTokenValidity;
+    private final long refreshTokenValidity;
 
     public JwtService(
             @Value("${jwt.secret:}") String secret,
+            @Value("${jwt.access-token-validity-ms:86400000}") long accessTokenValidity,
+            @Value("${jwt.refresh-token-validity-ms:2592000000}") long refreshTokenValidity,
             SessionRepository sessionRepository) {
         if (secret == null || secret.isBlank()) {
+            log.warn("JWT_SECRET is not configured! Generating an ephemeral HS256 signing key. "
+                    + "All existing tokens will return 401 Unauthorized after every server restart. "
+                    + "Set a persistent JWT_SECRET (at least 32 characters) in .env or environment variables.");
             this.key = Keys.secretKeyFor(SignatureAlgorithm.HS256);
         } else {
-            this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+            byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+            if (keyBytes.length < 32) {
+                log.warn("JWT_SECRET is shorter than 32 bytes; deriving a 256-bit key via SHA-256. "
+                        + "Consider configuring a random 32+ character secret.");
+                try {
+                    keyBytes = MessageDigest.getInstance("SHA-256").digest(keyBytes);
+                } catch (NoSuchAlgorithmException e) {
+                    throw new IllegalStateException("SHA-256 algorithm unavailable", e);
+                }
+            }
+            this.key = Keys.hmacShaKeyFor(keyBytes);
         }
+        this.accessTokenValidity = accessTokenValidity > 0 ? accessTokenValidity : 24 * 60 * 60 * 1000L;
+        this.refreshTokenValidity = refreshTokenValidity > 0 ? refreshTokenValidity : 30L * 24 * 60 * 60 * 1000L;
         this.sessionRepository = sessionRepository;
     }
 

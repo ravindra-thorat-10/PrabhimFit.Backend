@@ -64,6 +64,7 @@ public class SecurityConfig {
         return (request, response, authException) -> {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding("UTF-8");
             ApiResponse<Object> errorResponse = ApiResponse.error("Unauthorized. Please provide a valid Bearer token.");
             response.getWriter().write(objectMapper.writeValueAsString(errorResponse));
         };
