@@ -231,13 +231,13 @@ public class ProfileServiceImpl implements ProfileService {
         user.setUpdatedAt(LocalDateTime.now());
         user = userRepository.save(user);
 
-        // Update member/trainer if linked
+        // Update member/trainer if linked within this account
         if (user.getEmail() != null) {
-            memberRepository.findByEmail(user.getEmail()).ifPresent(m -> {
+            memberRepository.findFirstByUserIdAndEmailIgnoreCase(user.getId(), user.getEmail()).ifPresent(m -> {
                 m.setProfileImage(avatar);
                 memberRepository.save(m);
             });
-            trainerRepository.findByEmail(user.getEmail()).ifPresent(t -> {
+            trainerRepository.findFirstByUserIdAndEmailIgnoreCase(user.getId(), user.getEmail()).ifPresent(t -> {
                 t.setAvatar(avatar);
                 trainerRepository.save(t);
             });
@@ -416,9 +416,9 @@ public class ProfileServiceImpl implements ProfileService {
         response.setAdminProfile(adminProfile);
         userResponse.setAdminProfile(adminProfile);
 
-        // Check if a linked Member record exists (for MemberProfilePage)
+        // Check if a linked Member record exists within this account (for MemberProfilePage)
         if (user.getEmail() != null) {
-            Optional<Member> memberOpt = memberRepository.findByEmail(user.getEmail());
+            Optional<Member> memberOpt = memberRepository.findFirstByUserIdAndEmailIgnoreCase(user.getId(), user.getEmail());
             if (memberOpt.isPresent()) {
                 Member member = memberOpt.get();
                 Map<String, Object> memberProfile = new LinkedHashMap<>();
@@ -467,7 +467,7 @@ public class ProfileServiceImpl implements ProfileService {
 
     private void syncWithMember(User user, ProfileUpdateRequest request) {
         if (user.getEmail() == null) return;
-        memberRepository.findByEmail(user.getEmail()).ifPresent(member -> {
+        memberRepository.findFirstByUserIdAndEmailIgnoreCase(user.getId(), user.getEmail()).ifPresent(member -> {
             if (user.getFirstName() != null) member.setFirstName(user.getFirstName());
             if (user.getLastName() != null) member.setLastName(user.getLastName());
             if (user.getPhone() != null) member.setPhone(user.getPhone());
@@ -481,7 +481,7 @@ public class ProfileServiceImpl implements ProfileService {
 
     private void syncWithTrainer(User user, ProfileUpdateRequest request) {
         if (user.getEmail() == null) return;
-        trainerRepository.findByEmail(user.getEmail()).ifPresent(trainer -> {
+        trainerRepository.findFirstByUserIdAndEmailIgnoreCase(user.getId(), user.getEmail()).ifPresent(trainer -> {
             if (user.getFullName() != null) trainer.setFullName(user.getFullName());
             if (user.getPhone() != null) trainer.setPhone(user.getPhone());
             if (user.getAvatar() != null) trainer.setAvatar(user.getAvatar());

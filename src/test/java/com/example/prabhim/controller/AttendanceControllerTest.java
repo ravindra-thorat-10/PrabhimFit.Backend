@@ -335,7 +335,9 @@ class AttendanceControllerTest {
     @Test
     @DisplayName("8. Trainer Attendance Mark, List, CSV Export, Update & Delete via clientId")
     void testTrainerAttendanceLifecycle() throws Exception {
+        User owner = userRepository.findByEmail("admin@gymos.com").orElseThrow();
         com.example.prabhim.entity.Trainer trainer = new com.example.prabhim.entity.Trainer();
+        trainer.setUser(owner);
         trainer.setTrainerCode("TR-501");
         trainer.setFullName("Rohan Trainer");
         trainer.setEmail("rohan.trainer@example.com");

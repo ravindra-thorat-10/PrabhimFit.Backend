@@ -255,7 +255,9 @@ class ProfileControllerTest {
         String accessToken = createAndLoginUser(email, "AthletePass123!", "Virat", "Kohli");
 
         // Create linked member entity
+        User owner = userRepository.findByEmail(email).orElseThrow();
         Member member = new Member();
+        member.setUser(owner);
         member.setMemberCode("FC-1001");
         member.setFirstName("Virat");
         member.setLastName("Kohli");

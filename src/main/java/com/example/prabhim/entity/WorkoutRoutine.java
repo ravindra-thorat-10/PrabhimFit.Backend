@@ -60,6 +60,11 @@ public class WorkoutRoutine {
     @Column(name = "weekly_schedule", columnDefinition = "TEXT")
     private String weeklySchedule;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
+    private User user;
+
     @Column(name = "tenant_id")
     private String tenantId;
 
@@ -249,5 +254,18 @@ public class WorkoutRoutine {
 
     public void setCreatorEmail(String creatorEmail) {
         this.creatorEmail = creatorEmail;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public void setUser(User user) {
+        this.user = user;
+        if (user != null && user.getEmail() != null) {
+            String normalized = user.getEmail().trim().toLowerCase();
+            this.creatorEmail = normalized;
+            this.tenantId = normalized;
+        }
     }
 }

@@ -228,7 +228,8 @@ class TrainerControllerTest {
     @DisplayName("4. Edit Trainer Profile & Delete")
     void testEditAndDeleteTrainer() throws Exception {
         // Find Rohan Joshi (TR-103)
-        mockMvc.perform(get("/api/v1/trainers"))
+        mockMvc.perform(get("/api/v1/trainers")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk());
 
         var rohan = trainerRepository.findByTrainerCode("TR-103").orElseThrow();

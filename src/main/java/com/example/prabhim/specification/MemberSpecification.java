@@ -9,9 +9,11 @@ import org.springframework.data.jpa.domain.Specification;
 
 import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Membership;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.enums.Gender;
 import com.example.prabhim.entity.enums.MemberStatus;
 import com.example.prabhim.entity.enums.MembershipStatus;
+import com.example.prabhim.security.TenantContext;
 
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
@@ -21,6 +23,7 @@ import jakarta.persistence.criteria.Subquery;
 public class MemberSpecification {
 
     public static Specification<Member> filter(
+            User currentUser,
             String search,
             MemberStatus status,
             UUID trainerId,
@@ -32,6 +35,9 @@ public class MemberSpecification {
 
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            // 0. Mandatory Multi-Tenant User Isolation
+            predicates.add(TenantContext.tenantPredicate(cb, root, currentUser));
 
             // 1. Search across memberCode, firstName, lastName, email, phone, and fullName
             if (search != null && !search.trim().isEmpty()) {

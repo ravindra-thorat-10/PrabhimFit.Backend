@@ -17,6 +17,7 @@ import com.example.prabhim.dto.workout.WorkoutRoutineUpdateRequest;
 import com.example.prabhim.dto.workout.WorkoutStatsResponse;
 import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Trainer;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.WorkoutExercise;
 import com.example.prabhim.entity.WorkoutRoutine;
 import com.example.prabhim.exception.WorkoutNotFoundException;
@@ -24,6 +25,7 @@ import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.TrainerRepository;
 import com.example.prabhim.repository.WorkoutExerciseRepository;
 import com.example.prabhim.repository.WorkoutRoutineRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.WorkoutRoutineService;
 
 import jakarta.persistence.criteria.Predicate;
@@ -36,22 +38,27 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
     private final WorkoutExerciseRepository workoutExerciseRepository;
     private final MemberRepository memberRepository;
     private final TrainerRepository trainerRepository;
+    private final TenantContext tenantContext;
 
     public WorkoutRoutineServiceImpl(
             WorkoutRoutineRepository workoutRoutineRepository,
             WorkoutExerciseRepository workoutExerciseRepository,
             MemberRepository memberRepository,
-            TrainerRepository trainerRepository
+            TrainerRepository trainerRepository,
+            TenantContext tenantContext
     ) {
         this.workoutRoutineRepository = workoutRoutineRepository;
         this.workoutExerciseRepository = workoutExerciseRepository;
         this.memberRepository = memberRepository;
         this.trainerRepository = trainerRepository;
+        this.tenantContext = tenantContext;
     }
 
     @Override
     public WorkoutRoutineResponse createWorkoutRoutine(WorkoutRoutineCreateRequest request) {
+        User currentUser = tenantContext.requireCurrentUser();
         WorkoutRoutine routine = new WorkoutRoutine();
+        routine.setUser(currentUser);
         routine.setName(request.getName());
         routine.setTrainingGoal(request.getTrainingGoal());
         routine.setDurationWeeks(request.getDurationWeeks());
@@ -62,34 +69,19 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
             routine.setWeeklySchedule(request.resolveWeeklyScheduleJson());
         }
 
-        if (request.getTenantId() != null && !request.getTenantId().trim().isEmpty()) {
-            routine.setTenantId(request.getTenantId().trim());
-        }
-        if (request.getCreatorEmail() != null && !request.getCreatorEmail().trim().isEmpty()) {
-            routine.setCreatorEmail(request.getCreatorEmail().trim());
-        } else {
-            try {
-                var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-                if (auth != null && auth.getName() != null && !auth.getName().equalsIgnoreCase("anonymousUser")) {
-                    routine.setCreatorEmail(auth.getName());
-                    if (routine.getTenantId() == null || routine.getTenantId().isEmpty()) {
-                        routine.setTenantId(auth.getName());
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-
         // Associate Member / Athlete if provided
         UUID resolvedMemberId = request.resolveMemberId();
         if (resolvedMemberId != null) {
-            Member member = memberRepository.findById(resolvedMemberId).orElse(null);
+            Member member = memberRepository.findById(resolvedMemberId)
+                    .filter(m -> tenantContext.isOwnedBy(m.getUser(), m.getTenantId(), m.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (member != null) {
                 routine.setMember(member);
             } else if (request.getAthleteName() != null) {
                 routine.setAthleteName(request.getAthleteName().trim());
             }
         } else if (request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
-            Member member = memberRepository.findByMemberCode(request.getMemberCode().trim()).orElse(null);
+            Member member = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), request.getMemberCode().trim()).orElse(null);
             if (member != null) {
                 routine.setMember(member);
             } else if (request.getAthleteName() != null) {
@@ -102,7 +94,9 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
         // Associate Trainer / Coach if provided
         UUID resolvedTrainerId = request.resolveTrainerId();
         if (resolvedTrainerId != null) {
-            Trainer trainer = trainerRepository.findById(resolvedTrainerId).orElse(null);
+            Trainer trainer = trainerRepository.findById(resolvedTrainerId)
+                    .filter(t -> tenantContext.isOwnedBy(t.getUser(), t.getTenantId(), t.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (trainer != null) {
                 routine.setTrainer(trainer);
             } else if (request.getCoachName() != null) {
@@ -145,8 +139,12 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
     public Page<WorkoutRoutineResponse> getAllWorkoutRoutines(
             String search, UUID memberId, UUID trainerId, String status, String creatorEmail, Pageable pageable
     ) {
+        User currentUser = tenantContext.requireCurrentUser();
         Specification<WorkoutRoutine> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            // Always isolate strictly by the authenticated JWT account (ignore client-supplied creatorEmail/tenantId)
+            predicates.add(TenantContext.tenantPredicate(cb, root, currentUser));
 
             if (memberId != null) {
                 predicates.add(cb.equal(root.get("member").get("id"), memberId));
@@ -158,14 +156,6 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
 
             if (status != null && !status.trim().isEmpty()) {
                 predicates.add(cb.equal(cb.lower(root.get("status")), status.trim().toLowerCase()));
-            }
-
-            if (creatorEmail != null && !creatorEmail.trim().isEmpty()) {
-                String email = creatorEmail.trim().toLowerCase();
-                predicates.add(cb.or(
-                        cb.equal(cb.lower(root.get("creatorEmail")), email),
-                        cb.equal(cb.lower(root.get("tenantId")), email)
-                ));
             }
 
             if (search != null && !search.trim().isEmpty()) {
@@ -187,15 +177,17 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
     @Override
     @Transactional(readOnly = true)
     public WorkoutRoutineResponse getWorkoutRoutineById(UUID id) {
-        WorkoutRoutine routine = workoutRoutineRepository.findById(id)
-                .orElseThrow(() -> new WorkoutNotFoundException("Workout routine not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        WorkoutRoutine routine = findOwnedRoutineOrThrow(id, currentUser);
         return WorkoutRoutineResponse.fromEntity(routine);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<WorkoutRoutineResponse> getWorkoutRoutinesByMemberId(UUID memberId) {
+        User currentUser = tenantContext.requireCurrentUser();
         return workoutRoutineRepository.findByMemberIdOrderByCreatedAtDesc(memberId).stream()
+                .filter(r -> tenantContext.isOwnedBy(r.getUser(), r.getTenantId(), r.getCreatorEmail(), currentUser))
                 .map(WorkoutRoutineResponse::fromEntity)
                 .toList();
     }
@@ -203,7 +195,11 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
     @Override
     @Transactional(readOnly = true)
     public WorkoutRoutineResponse getActiveWorkoutRoutineByMemberId(UUID memberId) {
-        return workoutRoutineRepository.findFirstByMemberIdAndStatusIgnoreCaseOrderByCreatedAtDesc(memberId, "ACTIVE")
+        User currentUser = tenantContext.requireCurrentUser();
+        return workoutRoutineRepository.findByMemberIdOrderByCreatedAtDesc(memberId).stream()
+                .filter(r -> "ACTIVE".equalsIgnoreCase(r.getStatus()))
+                .filter(r -> tenantContext.isOwnedBy(r.getUser(), r.getTenantId(), r.getCreatorEmail(), currentUser))
+                .findFirst()
                 .map(WorkoutRoutineResponse::fromEntity)
                 .orElse(null);
     }
@@ -211,17 +207,23 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
     @Override
     @Transactional(readOnly = true)
     public WorkoutStatsResponse getWorkoutStats() {
-        long totalRoutines = workoutRoutineRepository.count();
-        long activeRoutines = workoutRoutineRepository.countByStatusIgnoreCase("ACTIVE");
-        long totalExercises = workoutExerciseRepository.count();
-        long totalAthletes = memberRepository.count();
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
+        String userEmail = TenantContext.normalizeEmail(currentUser);
+        String emailKey = userEmail != null ? userEmail : "";
+        String userIdStr = userId.toString().toLowerCase();
+
+        long totalRoutines = workoutRoutineRepository.countOwnedBy(userId, emailKey, userIdStr);
+        long activeRoutines = workoutRoutineRepository.countOwnedByStatus(userId, emailKey, userIdStr, "ACTIVE");
+        long totalExercises = workoutExerciseRepository.countOwnedBy(userId, emailKey, userIdStr);
+        long totalAthletes = memberRepository.countByUserId(userId);
         return new WorkoutStatsResponse(totalRoutines, activeRoutines, totalExercises, totalAthletes);
     }
 
     @Override
     public WorkoutRoutineResponse updateWorkoutRoutine(UUID id, WorkoutRoutineUpdateRequest request) {
-        WorkoutRoutine routine = workoutRoutineRepository.findById(id)
-                .orElseThrow(() -> new WorkoutNotFoundException("Workout routine not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        WorkoutRoutine routine = findOwnedRoutineOrThrow(id, currentUser);
 
         if (request.getName() != null && !request.getName().trim().isEmpty()) {
             routine.setName(request.getName().trim());
@@ -247,22 +249,19 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
             routine.setWeeklySchedule(request.resolveWeeklyScheduleJson());
         }
 
-        if (request.getTenantId() != null && !request.getTenantId().trim().isEmpty()) {
-            routine.setTenantId(request.getTenantId().trim());
-        }
-        if (request.getCreatorEmail() != null && !request.getCreatorEmail().trim().isEmpty()) {
-            routine.setCreatorEmail(request.getCreatorEmail().trim());
-        }
+        // Do not allow client payload to reassign tenant ownership
 
         // Update Member / Athlete if provided
         UUID resolvedMemberId = request.resolveMemberId();
         if (resolvedMemberId != null) {
-            Member member = memberRepository.findById(resolvedMemberId).orElse(null);
+            Member member = memberRepository.findById(resolvedMemberId)
+                    .filter(m -> tenantContext.isOwnedBy(m.getUser(), m.getTenantId(), m.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (member != null) {
                 routine.setMember(member);
             }
         } else if (request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
-            Member member = memberRepository.findByMemberCode(request.getMemberCode().trim()).orElse(null);
+            Member member = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), request.getMemberCode().trim()).orElse(null);
             if (member != null) {
                 routine.setMember(member);
             }
@@ -274,7 +273,9 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
         // Update Trainer / Coach if provided
         UUID resolvedTrainerId = request.resolveTrainerId();
         if (resolvedTrainerId != null) {
-            Trainer trainer = trainerRepository.findById(resolvedTrainerId).orElse(null);
+            Trainer trainer = trainerRepository.findById(resolvedTrainerId)
+                    .filter(t -> tenantContext.isOwnedBy(t.getUser(), t.getTenantId(), t.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (trainer != null) {
                 routine.setTrainer(trainer);
             }
@@ -306,15 +307,15 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
 
     @Override
     public void deleteWorkoutRoutine(UUID id) {
-        WorkoutRoutine routine = workoutRoutineRepository.findById(id)
-                .orElseThrow(() -> new WorkoutNotFoundException("Workout routine not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        WorkoutRoutine routine = findOwnedRoutineOrThrow(id, currentUser);
         workoutRoutineRepository.delete(routine);
     }
 
     @Override
     public WorkoutRoutineResponse addExercise(UUID routineId, WorkoutExerciseRequest exerciseRequest) {
-        WorkoutRoutine routine = workoutRoutineRepository.findById(routineId)
-                .orElseThrow(() -> new WorkoutNotFoundException("Workout routine not found with id: " + routineId));
+        User currentUser = tenantContext.requireCurrentUser();
+        WorkoutRoutine routine = findOwnedRoutineOrThrow(routineId, currentUser);
 
         WorkoutExercise exercise = new WorkoutExercise();
         exercise.setExerciseName(exerciseRequest.getExerciseName());
@@ -332,8 +333,8 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
 
     @Override
     public WorkoutRoutineResponse removeExercise(UUID routineId, UUID exerciseId) {
-        WorkoutRoutine routine = workoutRoutineRepository.findById(routineId)
-                .orElseThrow(() -> new WorkoutNotFoundException("Workout routine not found with id: " + routineId));
+        User currentUser = tenantContext.requireCurrentUser();
+        WorkoutRoutine routine = findOwnedRoutineOrThrow(routineId, currentUser);
 
         WorkoutExercise target = routine.getExercises().stream()
                 .filter(e -> e.getId() != null && e.getId().equals(exerciseId))
@@ -346,5 +347,12 @@ public class WorkoutRoutineServiceImpl implements WorkoutRoutineService {
         }
 
         return WorkoutRoutineResponse.fromEntity(routine);
+    }
+
+    private WorkoutRoutine findOwnedRoutineOrThrow(UUID id, User currentUser) {
+        WorkoutRoutine routine = workoutRoutineRepository.findById(id)
+                .orElseThrow(() -> new WorkoutNotFoundException("Workout routine not found with id: " + id));
+        tenantContext.verifyOwnership(routine.getUser(), routine.getTenantId(), routine.getCreatorEmail(), currentUser, "workout routine");
+        return routine;
     }
 }
