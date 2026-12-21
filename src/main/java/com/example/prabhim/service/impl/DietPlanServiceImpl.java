@@ -18,10 +18,12 @@ import com.example.prabhim.dto.diet.DietStatsResponse;
 import com.example.prabhim.entity.DietPlan;
 import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Trainer;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.exception.DietNotFoundException;
 import com.example.prabhim.repository.DietPlanRepository;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.TrainerRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.DietPlanService;
 
 import jakarta.persistence.criteria.Predicate;
@@ -33,20 +35,25 @@ public class DietPlanServiceImpl implements DietPlanService {
     private final DietPlanRepository dietPlanRepository;
     private final MemberRepository memberRepository;
     private final TrainerRepository trainerRepository;
+    private final TenantContext tenantContext;
 
     public DietPlanServiceImpl(
             DietPlanRepository dietPlanRepository,
             MemberRepository memberRepository,
-            TrainerRepository trainerRepository
+            TrainerRepository trainerRepository,
+            TenantContext tenantContext
     ) {
         this.dietPlanRepository = dietPlanRepository;
         this.memberRepository = memberRepository;
         this.trainerRepository = trainerRepository;
+        this.tenantContext = tenantContext;
     }
 
     @Override
     public DietProtocolResponse createDietPlan(DietProtocolCreateRequest request) {
+        User currentUser = tenantContext.requireCurrentUser();
         DietPlan dietPlan = new DietPlan();
+        dietPlan.setUser(currentUser);
         dietPlan.setPlanName(request.getName());
         dietPlan.setDailyCalories(request.getCalorieTarget());
         dietPlan.setDailyWaterTarget(request.getDailyWaterTarget());
@@ -69,28 +76,13 @@ public class DietPlanServiceImpl implements DietPlanService {
         dietPlan.setSupplements(request.resolveSupplementsJson());
         dietPlan.setWeeklyMealPlan(request.resolveWeeklyMealPlanJson());
 
-        if (request.getTenantId() != null && !request.getTenantId().trim().isEmpty()) {
-            dietPlan.setTenantId(request.getTenantId().trim());
-        }
-        if (request.getCreatorEmail() != null && !request.getCreatorEmail().trim().isEmpty()) {
-            dietPlan.setCreatorEmail(request.getCreatorEmail().trim());
-        } else {
-            try {
-                var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-                if (auth != null && auth.getName() != null && !auth.getName().equalsIgnoreCase("anonymousUser")) {
-                    dietPlan.setCreatorEmail(auth.getName());
-                    if (dietPlan.getTenantId() == null || dietPlan.getTenantId().isEmpty()) {
-                        dietPlan.setTenantId(auth.getName());
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
+        // Ownership is always stamped from the authenticated JWT user (setUser above)
 
         // Associate Athlete / Member
-        resolveAndSetMember(dietPlan, request.resolveMemberId(), request.getMemberCode(), request.getAthleteName());
+        resolveAndSetMember(dietPlan, currentUser, request.resolveMemberId(), request.getMemberCode(), request.getAthleteName());
 
         // Associate Coach / Trainer
-        resolveAndSetTrainer(dietPlan, request.resolveTrainerId(), request.getCoachName());
+        resolveAndSetTrainer(dietPlan, currentUser, request.resolveTrainerId(), request.getCoachName());
 
         DietPlan saved = dietPlanRepository.save(dietPlan);
         return DietProtocolResponse.fromEntity(saved);
@@ -105,8 +97,12 @@ public class DietPlanServiceImpl implements DietPlanService {
             String status,
             Pageable pageable
     ) {
+        User currentUser = tenantContext.requireCurrentUser();
         Specification<DietPlan> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            // Mandatory multi-tenant isolation
+            predicates.add(TenantContext.tenantPredicate(cb, root, currentUser));
 
             if (memberId != null) {
                 predicates.add(cb.equal(root.get("member").get("id"), memberId));
@@ -153,16 +149,18 @@ public class DietPlanServiceImpl implements DietPlanService {
     @Override
     @Transactional(readOnly = true)
     public DietProtocolResponse getDietPlanById(UUID id) {
-        DietPlan dietPlan = dietPlanRepository.findById(id)
-                .orElseThrow(() -> new DietNotFoundException("Diet protocol not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        DietPlan dietPlan = findOwnedDietPlanOrThrow(id, currentUser);
         return DietProtocolResponse.fromEntity(dietPlan);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DietProtocolResponse> getDietPlansByMemberId(UUID memberId) {
+        User currentUser = tenantContext.requireCurrentUser();
         return dietPlanRepository.findByMemberIdOrderByCreatedAtDesc(memberId)
                 .stream()
+                .filter(d -> tenantContext.isOwnedBy(d.getUser(), d.getTenantId(), d.getCreatorEmail(), currentUser))
                 .map(DietProtocolResponse::fromEntity)
                 .collect(Collectors.toList());
     }
@@ -170,15 +168,20 @@ public class DietPlanServiceImpl implements DietPlanService {
     @Override
     @Transactional(readOnly = true)
     public DietProtocolResponse getActiveDietPlanByMemberId(UUID memberId) {
-        DietPlan dietPlan = dietPlanRepository.findFirstByMemberIdAndStatusOrderByCreatedAtDesc(memberId, "ACTIVE")
+        User currentUser = tenantContext.requireCurrentUser();
+        DietPlan dietPlan = dietPlanRepository.findByMemberIdOrderByCreatedAtDesc(memberId)
+                .stream()
+                .filter(d -> "ACTIVE".equalsIgnoreCase(d.getStatus()))
+                .filter(d -> tenantContext.isOwnedBy(d.getUser(), d.getTenantId(), d.getCreatorEmail(), currentUser))
+                .findFirst()
                 .orElseThrow(() -> new DietNotFoundException("No active diet protocol found for member id: " + memberId));
         return DietProtocolResponse.fromEntity(dietPlan);
     }
 
     @Override
     public DietProtocolResponse updateDietPlan(UUID id, DietProtocolUpdateRequest request) {
-        DietPlan dietPlan = dietPlanRepository.findById(id)
-                .orElseThrow(() -> new DietNotFoundException("Diet protocol not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        DietPlan dietPlan = findOwnedDietPlanOrThrow(id, currentUser);
 
         if (request.getName() != null && !request.getName().trim().isEmpty()) {
             dietPlan.setPlanName(request.getName().trim());
@@ -260,21 +263,16 @@ public class DietPlanServiceImpl implements DietPlanService {
             dietPlan.setWeeklyMealPlan(request.resolveWeeklyMealPlanJson());
         }
 
-        if (request.getTenantId() != null && !request.getTenantId().trim().isEmpty()) {
-            dietPlan.setTenantId(request.getTenantId().trim());
-        }
-        if (request.getCreatorEmail() != null && !request.getCreatorEmail().trim().isEmpty()) {
-            dietPlan.setCreatorEmail(request.getCreatorEmail().trim());
-        }
+        // Do not allow client payload to reassign tenant ownership
 
         // Update Athlete / Member if supplied
         if (request.getMemberId() != null || request.getMemberCode() != null || request.getAthleteName() != null) {
-            resolveAndSetMember(dietPlan, request.resolveMemberId(), request.getMemberCode(), request.getAthleteName());
+            resolveAndSetMember(dietPlan, currentUser, request.resolveMemberId(), request.getMemberCode(), request.getAthleteName());
         }
 
         // Update Coach / Trainer if supplied
         if (request.getTrainerId() != null || request.getCoachName() != null) {
-            resolveAndSetTrainer(dietPlan, request.resolveTrainerId(), request.getCoachName());
+            resolveAndSetTrainer(dietPlan, currentUser, request.resolveTrainerId(), request.getCoachName());
         }
 
         DietPlan saved = dietPlanRepository.save(dietPlan);
@@ -283,8 +281,8 @@ public class DietPlanServiceImpl implements DietPlanService {
 
     @Override
     public DietProtocolResponse updateDietPlanStatus(UUID id, String status) {
-        DietPlan dietPlan = dietPlanRepository.findById(id)
-                .orElseThrow(() -> new DietNotFoundException("Diet protocol not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        DietPlan dietPlan = findOwnedDietPlanOrThrow(id, currentUser);
 
         if (status != null && !status.trim().isEmpty()) {
             dietPlan.setStatus(status.trim().toUpperCase());
@@ -296,19 +294,25 @@ public class DietPlanServiceImpl implements DietPlanService {
 
     @Override
     public void deleteDietPlan(UUID id) {
-        DietPlan dietPlan = dietPlanRepository.findById(id)
-                .orElseThrow(() -> new DietNotFoundException("Diet protocol not found with id: " + id));
+        User currentUser = tenantContext.requireCurrentUser();
+        DietPlan dietPlan = findOwnedDietPlanOrThrow(id, currentUser);
         dietPlanRepository.delete(dietPlan);
     }
 
     @Override
     @Transactional(readOnly = true)
     public DietStatsResponse getDietStats() {
-        long total = dietPlanRepository.count();
-        long active = dietPlanRepository.countByStatusIgnoreCase("ACTIVE");
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
+        String userEmail = TenantContext.normalizeEmail(currentUser);
+        String emailKey = userEmail != null ? userEmail : "";
+        String userIdStr = userId.toString().toLowerCase();
+
+        long total = dietPlanRepository.countOwnedBy(userId, emailKey, userIdStr);
+        long active = dietPlanRepository.countOwnedByStatus(userId, emailKey, userIdStr, "ACTIVE");
         long inactive = total - active;
-        Double avgCalories = dietPlanRepository.findAverageCalories();
-        Double avgWater = dietPlanRepository.findAverageWaterTarget();
+        Double avgCalories = dietPlanRepository.findAverageCaloriesOwnedBy(userId, emailKey, userIdStr);
+        Double avgWater = dietPlanRepository.findAverageWaterTargetOwnedBy(userId, emailKey, userIdStr);
 
         return new DietStatsResponse(
                 total,
@@ -319,16 +323,25 @@ public class DietPlanServiceImpl implements DietPlanService {
         );
     }
 
-    private void resolveAndSetMember(DietPlan dietPlan, UUID memberId, String memberCode, String athleteName) {
+    private DietPlan findOwnedDietPlanOrThrow(UUID id, User currentUser) {
+        DietPlan dietPlan = dietPlanRepository.findById(id)
+                .orElseThrow(() -> new DietNotFoundException("Diet protocol not found with id: " + id));
+        tenantContext.verifyOwnership(dietPlan.getUser(), dietPlan.getTenantId(), dietPlan.getCreatorEmail(), currentUser, "diet protocol");
+        return dietPlan;
+    }
+
+    private void resolveAndSetMember(DietPlan dietPlan, User currentUser, UUID memberId, String memberCode, String athleteName) {
         if (memberId != null) {
-            Member member = memberRepository.findById(memberId).orElse(null);
+            Member member = memberRepository.findById(memberId)
+                    .filter(m -> tenantContext.isOwnedBy(m.getUser(), m.getTenantId(), m.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (member != null) {
                 dietPlan.setMember(member);
                 return;
             }
         }
         if (memberCode != null && !memberCode.trim().isEmpty()) {
-            Member member = memberRepository.findByMemberCode(memberCode.trim()).orElse(null);
+            Member member = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), memberCode.trim()).orElse(null);
             if (member != null) {
                 dietPlan.setMember(member);
                 return;
@@ -339,9 +352,11 @@ public class DietPlanServiceImpl implements DietPlanService {
         }
     }
 
-    private void resolveAndSetTrainer(DietPlan dietPlan, UUID trainerId, String coachName) {
+    private void resolveAndSetTrainer(DietPlan dietPlan, User currentUser, UUID trainerId, String coachName) {
         if (trainerId != null) {
-            Trainer trainer = trainerRepository.findById(trainerId).orElse(null);
+            Trainer trainer = trainerRepository.findById(trainerId)
+                    .filter(t -> tenantContext.isOwnedBy(t.getUser(), t.getTenantId(), t.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (trainer != null) {
                 dietPlan.setTrainer(trainer);
                 return;

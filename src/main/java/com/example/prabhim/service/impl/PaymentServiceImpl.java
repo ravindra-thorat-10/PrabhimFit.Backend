@@ -29,11 +29,13 @@ import com.example.prabhim.dto.payment.PaymentUpdateRequest;
 import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.MembershipPlan;
 import com.example.prabhim.entity.Payment;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.enums.PaymentStatus;
 import com.example.prabhim.exception.PaymentNotFoundException;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.MembershipPlanRepository;
 import com.example.prabhim.repository.PaymentRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.PaymentService;
 
 import jakarta.persistence.criteria.Predicate;
@@ -45,20 +47,25 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentRepository paymentRepository;
     private final MemberRepository memberRepository;
     private final MembershipPlanRepository membershipPlanRepository;
+    private final TenantContext tenantContext;
 
     public PaymentServiceImpl(
             PaymentRepository paymentRepository,
             MemberRepository memberRepository,
-            MembershipPlanRepository membershipPlanRepository
+            MembershipPlanRepository membershipPlanRepository,
+            TenantContext tenantContext
     ) {
         this.paymentRepository = paymentRepository;
         this.memberRepository = memberRepository;
         this.membershipPlanRepository = membershipPlanRepository;
+        this.tenantContext = tenantContext;
     }
 
     @Override
     public PaymentResponse recordPayment(PaymentRecordRequest request) {
+        User currentUser = tenantContext.requireCurrentUser();
         Payment payment = new Payment();
+        payment.setUser(currentUser);
         payment.setClientId(request.getClientId());
 
         // 1. Amount
@@ -98,16 +105,16 @@ public class PaymentServiceImpl implements PaymentService {
         payment.setTransactionReference(request.getTransactionReference());
 
         // 6. Associate Member
-        resolveAndSetMember(payment, request.getMemberId(), request.getMemberCode(), request.getMemberName());
+        resolveAndSetMember(payment, currentUser, request.getMemberId(), request.getMemberCode(), request.getMemberName());
 
         // 7. Associate Plan
-        resolveAndSetPlan(payment, request.getMembershipPlanId(), request.getPlanName());
+        resolveAndSetPlan(payment, currentUser, request.getMembershipPlanId(), request.getPlanName());
 
         // 8. Generate / Set Invoice Number
         if (request.getInvoiceNumber() != null && !request.getInvoiceNumber().trim().isEmpty()) {
             payment.setInvoiceNumber(request.getInvoiceNumber().trim());
         } else {
-            payment.setInvoiceNumber(generateNextInvoiceNumber());
+            payment.setInvoiceNumber(generateNextInvoiceNumber(currentUser.getId()));
         }
 
         Payment saved = paymentRepository.save(payment);
@@ -126,36 +133,48 @@ public class PaymentServiceImpl implements PaymentService {
             LocalDate endDate,
             Pageable pageable
     ) {
-        Specification<Payment> spec = buildSpecification(search, memberId, planId, status, paymentMethod, startDate, endDate);
+        User currentUser = tenantContext.requireCurrentUser();
+        Specification<Payment> spec = buildSpecification(currentUser, search, memberId, planId, status, paymentMethod, startDate, endDate);
         return paymentRepository.findAll(spec, pageable).map(PaymentResponse::fromEntity);
     }
 
     @Override
     @Transactional(readOnly = true)
     public PaymentResponse getPaymentById(UUID id) {
-        Payment payment = findPaymentOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Payment payment = findPaymentOrThrow(id, currentUser);
         return PaymentResponse.fromEntity(payment);
     }
 
     @Override
     @Transactional(readOnly = true)
     public InvoiceBillResponse getInvoiceBill(UUID id) {
-        Payment payment = findPaymentOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Payment payment = findPaymentOrThrow(id, currentUser);
         return InvoiceBillResponse.fromEntity(payment);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<PaymentResponse> getPaymentsByMemberId(UUID memberId) {
+        User currentUser = tenantContext.requireCurrentUser();
+        Member member = memberRepository.findById(memberId)
+                .filter(m -> tenantContext.isOwnedBy(m.getUser(), m.getTenantId(), m.getCreatorEmail(), currentUser))
+                .orElse(null);
+        if (member == null) {
+            return List.of();
+        }
         return paymentRepository.findByMemberIdOrderByPaymentDateDesc(memberId)
                 .stream()
+                .filter(p -> tenantContext.isOwnedBy(p.getUser(), p.getTenantId(), p.getCreatorEmail(), currentUser))
                 .map(PaymentResponse::fromEntity)
                 .collect(Collectors.toList());
     }
 
     @Override
     public PaymentResponse updatePayment(UUID id, PaymentUpdateRequest request) {
-        Payment payment = findPaymentOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Payment payment = findPaymentOrThrow(id, currentUser);
 
         if (request.getAmount() != null) {
             payment.setAmount(request.getAmount());
@@ -198,11 +217,11 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         if (request.getMemberId() != null || request.getMemberCode() != null || request.getMemberName() != null) {
-            resolveAndSetMember(payment, request.getMemberId(), request.getMemberCode(), request.getMemberName());
+            resolveAndSetMember(payment, currentUser, request.getMemberId(), request.getMemberCode(), request.getMemberName());
         }
 
         if (request.getMembershipPlanId() != null || request.getPlanName() != null) {
-            resolveAndSetPlan(payment, request.getMembershipPlanId(), request.getPlanName());
+            resolveAndSetPlan(payment, currentUser, request.getMembershipPlanId(), request.getPlanName());
         }
 
         Payment saved = paymentRepository.save(payment);
@@ -211,7 +230,8 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public PaymentResponse updatePaymentStatus(UUID id, PaymentStatus status) {
-        Payment payment = findPaymentOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Payment payment = findPaymentOrThrow(id, currentUser);
 
         if (status != null) {
             payment.setStatus(status);
@@ -223,35 +243,40 @@ public class PaymentServiceImpl implements PaymentService {
 
     @Override
     public void deletePayment(UUID id) {
-        Payment payment = findPaymentOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Payment payment = findPaymentOrThrow(id, currentUser);
         paymentRepository.delete(payment);
     }
 
-    private Payment findPaymentOrThrow(UUID id) {
-        return paymentRepository.findById(id)
-                .or(() -> paymentRepository.findByClientId(id))
+    private Payment findPaymentOrThrow(UUID id, User currentUser) {
+        Payment payment = paymentRepository.findById(id)
+                .or(() -> paymentRepository.findFirstByClientIdAndUserId(id, currentUser.getId()))
                 .orElseThrow(() -> new PaymentNotFoundException("Payment invoice not found with id: " + id));
+        tenantContext.verifyOwnership(payment.getUser(), payment.getTenantId(), payment.getCreatorEmail(), currentUser, "payment");
+        return payment;
     }
 
     @Override
     @Transactional(readOnly = true)
     public PaymentStatsResponse getPaymentStats() {
-        BigDecimal lifetime = paymentRepository.findTotalLifetimeCollections();
+        User currentUser = tenantContext.requireCurrentUser();
+        UUID userId = currentUser.getId();
+        BigDecimal lifetime = paymentRepository.findTotalLifetimeCollectionsByUserId(userId);
         if (lifetime == null) lifetime = BigDecimal.ZERO;
 
         YearMonth currentMonth = YearMonth.now();
         LocalDateTime monthStart = currentMonth.atDay(1).atStartOfDay();
         LocalDateTime monthEnd = currentMonth.atEndOfMonth().atTime(LocalTime.MAX);
 
-        BigDecimal monthRevenue = paymentRepository.findRevenueBetween(monthStart, monthEnd);
+        BigDecimal monthRevenue = paymentRepository.findRevenueBetweenByUserId(userId, monthStart, monthEnd);
         if (monthRevenue == null) monthRevenue = BigDecimal.ZERO;
 
-        BigDecimal pendingDues = paymentRepository.findPendingUncollectedDues();
+        BigDecimal pendingDues = paymentRepository.findPendingUncollectedDuesByUserId(userId);
         if (pendingDues == null) pendingDues = BigDecimal.ZERO;
 
-        long paidCount = paymentRepository.countByStatus(PaymentStatus.PAID);
-        long pendingCount = paymentRepository.countByStatus(PaymentStatus.PENDING);
-        long totalInvoices = paymentRepository.count();
+        long paidCount = paymentRepository.countByUserIdAndStatus(userId, PaymentStatus.PAID);
+        long pendingCount = paymentRepository.countByUserIdAndStatus(userId, PaymentStatus.PENDING);
+        long totalInvoices = paymentRepository.countByUserId(userId);
 
         return new PaymentStatsResponse(
                 lifetime,
@@ -274,7 +299,8 @@ public class PaymentServiceImpl implements PaymentService {
             LocalDate startDate,
             LocalDate endDate
     ) {
-        Specification<Payment> spec = buildSpecification(search, memberId, planId, status, paymentMethod, startDate, endDate);
+        User currentUser = tenantContext.requireCurrentUser();
+        Specification<Payment> spec = buildSpecification(currentUser, search, memberId, planId, status, paymentMethod, startDate, endDate);
         List<Payment> payments = paymentRepository.findAll(spec);
 
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
@@ -304,6 +330,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     private Specification<Payment> buildSpecification(
+            User currentUser,
             String search,
             UUID memberId,
             UUID planId,
@@ -314,6 +341,9 @@ public class PaymentServiceImpl implements PaymentService {
     ) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            // Mandatory multi-tenant isolation
+            predicates.add(TenantContext.tenantPredicate(cb, root, currentUser));
 
             if (memberId != null) {
                 predicates.add(cb.equal(root.get("member").get("id"), memberId));
@@ -355,16 +385,18 @@ public class PaymentServiceImpl implements PaymentService {
         };
     }
 
-    private void resolveAndSetMember(Payment payment, UUID memberId, String memberCode, String memberName) {
+    private void resolveAndSetMember(Payment payment, User currentUser, UUID memberId, String memberCode, String memberName) {
         if (memberId != null) {
-            Member member = memberRepository.findById(memberId).orElse(null);
+            Member member = memberRepository.findById(memberId)
+                    .filter(m -> tenantContext.isOwnedBy(m.getUser(), m.getTenantId(), m.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (member != null) {
                 payment.setMember(member);
                 return;
             }
         }
         if (memberCode != null && !memberCode.trim().isEmpty()) {
-            Member member = memberRepository.findByMemberCode(memberCode.trim()).orElse(null);
+            Member member = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), memberCode.trim()).orElse(null);
             if (member != null) {
                 payment.setMember(member);
                 return;
@@ -376,16 +408,18 @@ public class PaymentServiceImpl implements PaymentService {
         }
     }
 
-    private void resolveAndSetPlan(Payment payment, UUID planId, String planName) {
+    private void resolveAndSetPlan(Payment payment, User currentUser, UUID planId, String planName) {
         if (planId != null) {
-            MembershipPlan plan = membershipPlanRepository.findById(planId).orElse(null);
+            MembershipPlan plan = membershipPlanRepository.findById(planId)
+                    .filter(p -> tenantContext.isOwnedBy(p.getUser(), p.getTenantId(), p.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (plan != null) {
                 payment.setMembershipPlan(plan);
                 return;
             }
         }
         if (planName != null && !planName.trim().isEmpty()) {
-            MembershipPlan plan = membershipPlanRepository.findByName(planName.trim()).orElse(null);
+            MembershipPlan plan = membershipPlanRepository.findFirstByUserIdAndNameIgnoreCase(currentUser.getId(), planName.trim()).orElse(null);
             if (plan != null) {
                 payment.setMembershipPlan(plan);
             } else {
@@ -394,12 +428,12 @@ public class PaymentServiceImpl implements PaymentService {
         }
     }
 
-    private synchronized String generateNextInvoiceNumber() {
-        long count = paymentRepository.count();
+    private synchronized String generateNextInvoiceNumber(UUID userId) {
+        long count = paymentRepository.countByUserId(userId);
         long seq = 2001 + count;
         String candidate = "INV-" + seq;
         int safety = 0;
-        while (paymentRepository.findByInvoiceNumber(candidate).isPresent() && safety < 1000) {
+        while (paymentRepository.findFirstByUserIdAndInvoiceNumber(userId, candidate).isPresent() && safety < 1000) {
             seq++;
             candidate = "INV-" + seq;
             safety++;

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -24,6 +25,7 @@ import com.example.prabhim.dto.attendance.AttendanceStatsResponse;
 import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Trainer;
+import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.enums.Gender;
 import com.example.prabhim.entity.enums.MemberStatus;
 import com.example.prabhim.exception.AttendanceNotFoundException;
@@ -32,6 +34,7 @@ import com.example.prabhim.exception.TrainerNotFoundException;
 import com.example.prabhim.repository.AttendanceRepository;
 import com.example.prabhim.repository.MemberRepository;
 import com.example.prabhim.repository.TrainerRepository;
+import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.AttendanceService;
 
 import jakarta.annotation.PostConstruct;
@@ -44,40 +47,64 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final MemberRepository memberRepository;
     private final TrainerRepository trainerRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final TenantContext tenantContext;
+
+    @Value("${app.seed-demo-data:false}")
+    private boolean seedDemoData;
 
     public AttendanceServiceImpl(
             AttendanceRepository attendanceRepository,
             MemberRepository memberRepository,
             TrainerRepository trainerRepository,
-            JdbcTemplate jdbcTemplate) {
+            JdbcTemplate jdbcTemplate,
+            TenantContext tenantContext) {
         this.attendanceRepository = attendanceRepository;
         this.memberRepository = memberRepository;
         this.trainerRepository = trainerRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.tenantContext = tenantContext;
     }
 
     @PostConstruct
+    void initSchema() {
+        ensureNullableMemberIdOnPostgres();
+    }
+
     @Override
     public void seedDefaultAttendanceIfEmpty() {
         ensureNullableMemberIdOnPostgres();
-        if (memberRepository.count() == 0) {
-            seedDefaultMembers();
+        if (!seedDemoData) {
+            return;
+        }
+        User currentUser = tenantContext.getCurrentUser().orElse(null);
+        if (currentUser == null) {
+            return;
+        }
+        seedDefaultAttendanceForUser(currentUser);
+    }
+
+    private void seedDefaultAttendanceForUser(User currentUser) {
+        if (!seedDemoData || currentUser == null) {
+            return;
+        }
+        UUID userId = currentUser.getId();
+        if (memberRepository.countByUserId(userId) == 0) {
+            seedDefaultMembers(currentUser);
         }
 
-        if (attendanceRepository.count() == 0) {
+        if (attendanceRepository.countByUserId(userId) == 0) {
             LocalDate today = LocalDate.now();
 
-            Member tanvi = memberRepository.findByMemberCode("FC-1008").orElse(null);
-            Member rhea = memberRepository.findByMemberCode("FC-1006").orElse(null);
-            Member ananya = memberRepository.findByMemberCode("FC-1004").orElse(null);
-            Member kabir = memberRepository.findByMemberCode("FC-1003").orElse(null);
-            Member neha = memberRepository.findByMemberCode("FC-1002").orElse(null);
-            Member arjun = memberRepository.findByMemberCode("FC-1001").orElse(null);
+            Member tanvi = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(userId, "FC-1008").orElse(null);
+            Member rhea = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(userId, "FC-1006").orElse(null);
+            Member ananya = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(userId, "FC-1004").orElse(null);
+            Member kabir = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(userId, "FC-1003").orElse(null);
+            Member neha = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(userId, "FC-1002").orElse(null);
+            Member arjun = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(userId, "FC-1001").orElse(null);
 
             List<Attendance> records = new ArrayList<>();
 
             if (tanvi != null) {
-                // Tanvi: checked in at 06:51 PM today, not yet checked out
                 Attendance a1 = new Attendance(
                         tanvi,
                         LocalDateTime.of(today, LocalTime.of(18, 51)),
@@ -86,6 +113,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         "Marcus Vance",
                         "Downtown Flagship - Studio Turnstiles"
                 );
+                a1.setUser(currentUser);
                 records.add(a1);
             }
 
@@ -98,6 +126,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         "Marcus Vance",
                         "Downtown Flagship - Studio Turnstiles"
                 );
+                a2.setUser(currentUser);
                 records.add(a2);
             }
 
@@ -110,6 +139,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         "Marcus Vance",
                         "Downtown Flagship - Studio Turnstiles"
                 );
+                a3.setUser(currentUser);
                 records.add(a3);
             }
 
@@ -122,6 +152,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         "Marcus Vance",
                         "Downtown Flagship - Studio Turnstiles"
                 );
+                a4.setUser(currentUser);
                 records.add(a4);
             }
 
@@ -134,6 +165,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         "Marcus Vance",
                         "Downtown Flagship - Studio Turnstiles"
                 );
+                a5.setUser(currentUser);
                 records.add(a5);
             }
 
@@ -146,6 +178,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                         "Marcus Vance",
                         "Downtown Flagship - Studio Turnstiles"
                 );
+                a6.setUser(currentUser);
                 records.add(a6);
             }
 
@@ -155,22 +188,23 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
     }
 
-    private void seedDefaultMembers() {
+    private void seedDefaultMembers(User currentUser) {
         List<Member> list = new ArrayList<>();
-        list.add(createMemberSeed("Arjun", "Kapoor", "arjun@example.com", "+91 98221 00101", Gender.MALE, "FC-1001"));
-        list.add(createMemberSeed("Neha", "Kulkarni", "neha@example.com", "+91 98221 00102", Gender.FEMALE, "FC-1002"));
-        list.add(createMemberSeed("Kabir", "Singhania", "kabir.s@example.com", "+91 98221 00103", Gender.MALE, "FC-1003"));
-        list.add(createMemberSeed("Ananya", "Deshmukh", "ananya@example.com", "+91 98221 00104", Gender.FEMALE, "FC-1004"));
-        list.add(createMemberSeed("Meera", "Patel", "meera@example.com", "+91 98221 00105", Gender.FEMALE, "FC-1005"));
-        list.add(createMemberSeed("Rhea", "Sen", "rhea@example.com", "+91 98221 00106", Gender.FEMALE, "FC-1006"));
-        list.add(createMemberSeed("Dev", "Nair", "dev@example.com", "+91 98221 00107", Gender.MALE, "FC-1007"));
-        list.add(createMemberSeed("Tanvi", "Agarwal", "tanvi@example.com", "+91 98221 00108", Gender.FEMALE, "FC-1008"));
-        list.add(createMemberSeed("Zoya", "Akhtar", "zoya@example.com", "+91 98221 00109", Gender.FEMALE, "FC-1009"));
+        list.add(createMemberSeed(currentUser, "Arjun", "Kapoor", "arjun@example.com", "+91 98221 00101", Gender.MALE, "FC-1001"));
+        list.add(createMemberSeed(currentUser, "Neha", "Kulkarni", "neha@example.com", "+91 98221 00102", Gender.FEMALE, "FC-1002"));
+        list.add(createMemberSeed(currentUser, "Kabir", "Singhania", "kabir.s@example.com", "+91 98221 00103", Gender.MALE, "FC-1003"));
+        list.add(createMemberSeed(currentUser, "Ananya", "Deshmukh", "ananya@example.com", "+91 98221 00104", Gender.FEMALE, "FC-1004"));
+        list.add(createMemberSeed(currentUser, "Meera", "Patel", "meera@example.com", "+91 98221 00105", Gender.FEMALE, "FC-1005"));
+        list.add(createMemberSeed(currentUser, "Rhea", "Sen", "rhea@example.com", "+91 98221 00106", Gender.FEMALE, "FC-1006"));
+        list.add(createMemberSeed(currentUser, "Dev", "Nair", "dev@example.com", "+91 98221 00107", Gender.MALE, "FC-1007"));
+        list.add(createMemberSeed(currentUser, "Tanvi", "Agarwal", "tanvi@example.com", "+91 98221 00108", Gender.FEMALE, "FC-1008"));
+        list.add(createMemberSeed(currentUser, "Zoya", "Akhtar", "zoya@example.com", "+91 98221 00109", Gender.FEMALE, "FC-1009"));
         memberRepository.saveAllAndFlush(list);
     }
 
-    private Member createMemberSeed(String first, String last, String email, String phone, Gender gender, String code) {
+    private Member createMemberSeed(User currentUser, String first, String last, String email, String phone, Gender gender, String code) {
         Member m = new Member();
+        m.setUser(currentUser);
         m.setFirstName(first);
         m.setLastName(last);
         m.setEmail(email);
@@ -184,36 +218,42 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     public Page<AttendanceResponse> getAttendance(String search, LocalDate date, String status, Pageable pageable) {
-        seedDefaultAttendanceIfEmpty();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultAttendanceForUser(currentUser);
 
         LocalDate targetDate = date != null ? date : LocalDate.now();
         LocalDateTime startOfDay = targetDate.atStartOfDay();
         LocalDateTime endOfDay = targetDate.atTime(LocalTime.MAX);
 
         Pageable effectivePageable = pageable != null ? pageable : PageRequest.of(0, 20);
-        Page<Attendance> page = attendanceRepository.findByFilters(startOfDay, endOfDay, search, status, effectivePageable);
+        Page<Attendance> page = attendanceRepository.findByFiltersAndUserId(
+                currentUser.getId(), startOfDay, endOfDay, search, status, effectivePageable);
         return page.map(AttendanceResponse::fromEntity);
     }
 
     @Override
     public AttendanceStatsResponse getAttendanceStats(LocalDate date) {
-        seedDefaultAttendanceIfEmpty();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultAttendanceForUser(currentUser);
 
         LocalDate targetDate = date != null ? date : LocalDate.now();
         LocalDateTime startOfDay = targetDate.atStartOfDay();
         LocalDateTime endOfDay = targetDate.atTime(LocalTime.MAX);
 
         AttendanceStatsResponse stats = new AttendanceStatsResponse();
-        stats.setOnTimeCheckInsToday(attendanceRepository.countOnTimeCheckInsBetween(startOfDay, endOfDay));
-        stats.setLateArrivalsToday(attendanceRepository.countLateArrivalsBetween(startOfDay, endOfDay));
-        stats.setTotalRegisteredAthletes(memberRepository.count());
+        stats.setOnTimeCheckInsToday(attendanceRepository.countOnTimeCheckInsBetweenByUserId(
+                currentUser.getId(), startOfDay, endOfDay));
+        stats.setLateArrivalsToday(attendanceRepository.countLateArrivalsBetweenByUserId(
+                currentUser.getId(), startOfDay, endOfDay));
+        stats.setTotalRegisteredAthletes(memberRepository.countByUserId(currentUser.getId()));
         stats.setSelectedDate(targetDate);
         return stats;
     }
 
     @Override
     public AttendanceResponse markAttendance(AttendanceMarkRequest request) {
-        seedDefaultAttendanceIfEmpty();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultAttendanceForUser(currentUser);
 
         boolean trainerMode = Boolean.TRUE.equals(request.getIsTrainerAttendance())
                 || request.resolveTrainerId() != null
@@ -224,26 +264,24 @@ public class AttendanceServiceImpl implements AttendanceService {
         Trainer trainer = null;
 
         if (trainerMode) {
-            trainer = resolveTrainerForAttendance(request);
+            trainer = resolveTrainerForAttendance(request, currentUser);
             if (trainer == null) {
                 throw new TrainerNotFoundException("Trainer not found for attendance record");
             }
         } else {
             UUID memberId = request.resolveMemberId();
             if (memberId != null) {
-                member = memberRepository.findById(memberId).orElse(null);
+                member = memberRepository.findById(memberId)
+                        .filter(m -> tenantContext.isOwnedBy(m.getUser(), m.getTenantId(), m.getCreatorEmail(), currentUser))
+                        .orElse(null);
             }
             if (member == null && request.getMemberCode() != null && !request.getMemberCode().trim().isEmpty()) {
                 String code = request.getMemberCode().trim();
-                member = memberRepository.findByMemberCode(code)
-                        .orElseGet(() -> memberRepository.findAll().stream()
-                                .filter(m -> m.getMemberCode() != null && m.getMemberCode().trim().equalsIgnoreCase(code))
-                                .findFirst()
-                                .orElse(null));
+                member = memberRepository.findFirstByUserIdAndMemberCodeIgnoreCase(currentUser.getId(), code).orElse(null);
             }
             if (member == null && request.getMemberName() != null && !request.getMemberName().trim().isEmpty()) {
                 String name = request.getMemberName().trim().replaceAll("\\s+", " ");
-                List<Member> allMembers = memberRepository.findAll();
+                List<Member> allMembers = memberRepository.findByUserId(currentUser.getId());
                 member = allMembers.stream()
                         .filter(m -> (((m.getFirstName() != null ? m.getFirstName() : "") + " "
                                 + (m.getLastName() != null ? m.getLastName() : "")).trim().replaceAll("\\s+", " "))
@@ -270,6 +308,7 @@ public class AttendanceServiceImpl implements AttendanceService {
         LocalDateTime checkOut = request.resolveCheckOutTime(date);
 
         Attendance attendance = new Attendance();
+        attendance.setUser(currentUser);
         attendance.setClientId(request.getId());
         attendance.setMember(member);
         attendance.setTrainer(trainer);
@@ -290,15 +329,17 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     public AttendanceResponse getAttendanceById(UUID id) {
-        seedDefaultAttendanceIfEmpty();
-        Attendance attendance = findAttendanceRecordOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultAttendanceForUser(currentUser);
+        Attendance attendance = findAttendanceRecordOrThrow(id, currentUser);
         return AttendanceResponse.fromEntity(attendance);
     }
 
     @Override
     public AttendanceResponse updateAttendance(UUID id, AttendanceMarkRequest request) {
-        seedDefaultAttendanceIfEmpty();
-        Attendance attendance = findAttendanceRecordOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultAttendanceForUser(currentUser);
+        Attendance attendance = findAttendanceRecordOrThrow(id, currentUser);
 
         if (request != null) {
             LocalDate date = request.getSessionDate() != null ? request.resolveSessionDate() : attendance.getCheckInTime().toLocalDate();
@@ -329,13 +370,15 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     public void deleteAttendance(UUID id) {
-        Attendance attendance = findAttendanceRecordOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Attendance attendance = findAttendanceRecordOrThrow(id, currentUser);
         attendanceRepository.delete(attendance);
     }
 
     @Override
     public AttendanceResponse checkOut(UUID id, AttendanceCheckOutRequest request) {
-        Attendance attendance = findAttendanceRecordOrThrow(id);
+        User currentUser = tenantContext.requireCurrentUser();
+        Attendance attendance = findAttendanceRecordOrThrow(id, currentUser);
 
         LocalDateTime checkOutTime = LocalDateTime.now();
         if (request != null && request.getCheckOutDateTime() != null) {
@@ -361,13 +404,15 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     public byte[] exportAttendanceCsv(LocalDate date) {
-        seedDefaultAttendanceIfEmpty();
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultAttendanceForUser(currentUser);
 
         LocalDate targetDate = date != null ? date : LocalDate.now();
         LocalDateTime startOfDay = targetDate.atStartOfDay();
         LocalDateTime endOfDay = targetDate.atTime(LocalTime.MAX);
 
-        List<Attendance> records = attendanceRepository.findAllForExport(startOfDay, endOfDay);
+        List<Attendance> records = attendanceRepository.findAllForExportByUserId(
+                currentUser.getId(), startOfDay, endOfDay);
 
         StringBuilder csv = new StringBuilder();
         csv.append("Attendance ID,Member Code,Member Name,Phone,Check-In Time,Check-Out Time,Status,Verified By,Facility\n");
@@ -405,27 +450,27 @@ public class AttendanceServiceImpl implements AttendanceService {
         return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private Attendance findAttendanceRecordOrThrow(UUID id) {
-        return attendanceRepository.findById(id)
-                .or(() -> attendanceRepository.findByClientId(id))
+    private Attendance findAttendanceRecordOrThrow(UUID id, User currentUser) {
+        Attendance attendance = attendanceRepository.findById(id)
+                .or(() -> attendanceRepository.findFirstByClientIdAndUserId(id, currentUser.getId()))
                 .orElseThrow(() -> new AttendanceNotFoundException("Attendance record not found with id: " + id));
+        tenantContext.verifyOwnership(attendance.getUser(), attendance.getTenantId(), attendance.getCreatorEmail(), currentUser, "attendance record");
+        return attendance;
     }
 
-    private Trainer resolveTrainerForAttendance(AttendanceMarkRequest request) {
+    private Trainer resolveTrainerForAttendance(AttendanceMarkRequest request, User currentUser) {
         UUID trainerId = request.resolveTrainerId();
         if (trainerId != null) {
-            Trainer byId = trainerRepository.findById(trainerId).orElse(null);
+            Trainer byId = trainerRepository.findById(trainerId)
+                    .filter(t -> tenantContext.isOwnedBy(t.getUser(), t.getTenantId(), t.getCreatorEmail(), currentUser))
+                    .orElse(null);
             if (byId != null) {
                 return byId;
             }
         }
         if (request.getTrainerCode() != null && !request.getTrainerCode().trim().isEmpty()) {
             String code = request.getTrainerCode().trim();
-            Trainer byCode = trainerRepository.findByTrainerCode(code)
-                    .orElseGet(() -> trainerRepository.findAll().stream()
-                            .filter(t -> t.getTrainerCode() != null && t.getTrainerCode().trim().equalsIgnoreCase(code))
-                            .findFirst()
-                            .orElse(null));
+            Trainer byCode = trainerRepository.findFirstByUserIdAndTrainerCodeIgnoreCase(currentUser.getId(), code).orElse(null);
             if (byCode != null) {
                 return byCode;
             }
@@ -435,7 +480,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 : request.getMemberName();
         if (candidateName != null && !candidateName.trim().isEmpty()) {
             String cleanName = candidateName.trim().replaceAll("\\s+", " ");
-            List<Trainer> allTrainers = trainerRepository.findAll();
+            List<Trainer> allTrainers = trainerRepository.findByUserId(currentUser.getId());
             Trainer exact = allTrainers.stream()
                     .filter(t -> t.getFullName() != null && t.getFullName().trim().replaceAll("\\s+", " ").equalsIgnoreCase(cleanName))
                     .findFirst()

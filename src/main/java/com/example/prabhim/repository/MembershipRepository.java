@@ -25,11 +25,20 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 
     long countByStatus(MembershipStatus status);
 
+    @Query("SELECT COUNT(m) FROM Membership m WHERE m.member.user.id = :userId AND m.status = :status")
+    long countByMemberUserIdAndStatus(@Param("userId") UUID userId, @Param("status") MembershipStatus status);
+
     @Query("SELECT COUNT(m) FROM Membership m WHERE LOWER(m.planName) = LOWER(:planName) AND m.status = :status")
     long countByPlanNameIgnoreCaseAndStatus(@Param("planName") String planName, @Param("status") MembershipStatus status);
 
+    @Query("SELECT COUNT(m) FROM Membership m WHERE m.member.user.id = :userId AND LOWER(m.planName) = LOWER(:planName) AND m.status = :status")
+    long countByMemberUserIdAndPlanNameIgnoreCaseAndStatus(@Param("userId") UUID userId, @Param("planName") String planName, @Param("status") MembershipStatus status);
+
     @Query("SELECT COUNT(m) FROM Membership m WHERE m.status = 'ACTIVE' AND m.endDate BETWEEN :startDate AND :endDate")
     long countExpiringBetween(@Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
+
+    @Query("SELECT COUNT(m) FROM Membership m WHERE m.member.user.id = :userId AND m.status = 'ACTIVE' AND m.endDate BETWEEN :startDate AND :endDate")
+    long countExpiringBetweenByUserId(@Param("userId") UUID userId, @Param("startDate") LocalDate startDate, @Param("endDate") LocalDate endDate);
 
     List<Membership> findByStatus(MembershipStatus status);
 

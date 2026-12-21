@@ -29,7 +29,7 @@ public class Member {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @Column(name = "member_code", unique = true, nullable = false)
+    @Column(name = "member_code", nullable = false)
     private String memberCode;
 
     @Column(name = "first_name", nullable = false)
@@ -38,7 +38,7 @@ public class Member {
     @Column(name = "last_name", nullable = false)
     private String lastName;
 
-    @Column(unique = true, nullable = false)
+    @Column(nullable = false)
     private String email;
 
     private String phone;
@@ -71,6 +71,17 @@ public class Member {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "trainer_id")
     private User trainer;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id")
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
+    private User user;
+
+    @Column(name = "tenant_id")
+    private String tenantId;
+
+    @Column(name = "creator_email")
+    private String creatorEmail;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -234,6 +245,35 @@ public class Member {
 
     public void setTrainer(User trainer) {
         this.trainer = trainer;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public void setUser(User user) {
+        this.user = user;
+        if (user != null && user.getEmail() != null) {
+            String normalized = user.getEmail().trim().toLowerCase();
+            this.creatorEmail = normalized;
+            this.tenantId = normalized;
+        }
+    }
+
+    public String getTenantId() {
+        return tenantId;
+    }
+
+    public void setTenantId(String tenantId) {
+        this.tenantId = tenantId;
+    }
+
+    public String getCreatorEmail() {
+        return creatorEmail;
+    }
+
+    public void setCreatorEmail(String creatorEmail) {
+        this.creatorEmail = creatorEmail;
     }
 
     public LocalDateTime getCreatedAt() {

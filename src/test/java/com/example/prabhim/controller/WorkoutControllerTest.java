@@ -201,14 +201,16 @@ class WorkoutControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(req2))).andExpect(status().isCreated());
 
-        // Test GET all (permitAll)
-        mockMvc.perform(get("/api/v1/workouts"))
+        // Test GET all (authenticated, scoped to current user)
+        mockMvc.perform(get("/api/v1/workouts")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.totalElements", is(2)));
 
         // Test GET with search
-        mockMvc.perform(get("/api/v1/workouts?search=Chest"))
+        mockMvc.perform(get("/api/v1/workouts?search=Chest")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.totalElements", is(1)))
                 .andExpect(jsonPath("$.data.content[0].name", is("Chest & Triceps Hypertrophy")));
@@ -236,7 +238,8 @@ class WorkoutControllerTest {
         JsonNode root = objectMapper.readTree(createResult.getResponse().getContentAsString());
         String routineId = root.path("data").path("id").asText();
 
-        mockMvc.perform(get("/api/v1/workouts/" + routineId))
+        mockMvc.perform(get("/api/v1/workouts/" + routineId)
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.id", is(routineId)))
@@ -299,7 +302,8 @@ class WorkoutControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)));
 
-        mockMvc.perform(get("/api/v1/workouts/" + routineId))
+        mockMvc.perform(get("/api/v1/workouts/" + routineId)
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isNotFound());
     }
 
@@ -342,7 +346,8 @@ class WorkoutControllerTest {
     @Test
     @DisplayName("Should safely handle empty memberId and trainerId query params without 500 error")
     void testListWorkoutsWithEmptyQueryParams() throws Exception {
-        mockMvc.perform(get("/api/v1/workouts?memberId=&trainerId=&search="))
+        mockMvc.perform(get("/api/v1/workouts?memberId=&trainerId=&search=")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)));
     }
@@ -350,37 +355,82 @@ class WorkoutControllerTest {
     @Test
     @DisplayName("Should return 400 Bad Request for invalid non-UUID path variable")
     void testGetWorkoutWithInvalidUUID() throws Exception {
-        mockMvc.perform(get("/api/v1/workouts/invalid-client-id-wo-12345"))
+        mockMvc.perform(get("/api/v1/workouts/invalid-client-id-wo-12345")
+                        .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success", is(false)));
     }
 
     @Test
-    @DisplayName("Should filter workout routines by creatorEmail for multi-tenancy")
+    @DisplayName("Should strictly isolate workout routines per authenticated JWT account")
     void testListWorkoutsWithCreatorEmailFilter() throws Exception {
-        // Routine for gym A
+        // Register & login Gym A and Gym B separately
+        RegisterRequest regA = new RegisterRequest();
+        regA.setEmail("gyma@prabhim.com");
+        regA.setPassword("Admin@12345");
+        regA.setPasswordConfirm("Admin@12345");
+        regA.setFirstName("Gym");
+        regA.setLastName("A");
+        mockMvc.perform(post("/api/v1/auth/register/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(regA)))
+                .andExpect(status().isCreated());
+        User userA = userRepository.findByEmail("gyma@prabhim.com").orElseThrow();
+        userA.setEmailVerified(true);
+        userRepository.save(userA);
+        MvcResult loginA = mockMvc.perform(post("/api/v1/auth/login/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest("gyma@prabhim.com", "Admin@12345"))))
+                .andExpect(status().isOk()).andReturn();
+        String tokenA = objectMapper.readTree(loginA.getResponse().getContentAsString()).get("data").get("access").asText();
+
+        RegisterRequest regB = new RegisterRequest();
+        regB.setEmail("gymb@prabhim.com");
+        regB.setPassword("Admin@12345");
+        regB.setPasswordConfirm("Admin@12345");
+        regB.setFirstName("Gym");
+        regB.setLastName("B");
+        mockMvc.perform(post("/api/v1/auth/register/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(regB)))
+                .andExpect(status().isCreated());
+        User userB = userRepository.findByEmail("gymb@prabhim.com").orElseThrow();
+        userB.setEmailVerified(true);
+        userRepository.save(userB);
+        MvcResult loginB = mockMvc.perform(post("/api/v1/auth/login/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest("gymb@prabhim.com", "Admin@12345"))))
+                .andExpect(status().isOk()).andReturn();
+        String tokenB = objectMapper.readTree(loginB.getResponse().getContentAsString()).get("data").get("access").asText();
+
         WorkoutRoutineCreateRequest reqA = new WorkoutRoutineCreateRequest();
         reqA.setName("Gym A Routine");
-        reqA.setCreatorEmail("gymA@prabhim.com");
         mockMvc.perform(post("/api/v1/workouts")
-                .header("Authorization", "Bearer " + authToken)
+                .header("Authorization", "Bearer " + tokenA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(reqA))).andExpect(status().isCreated());
 
-        // Routine for gym B
         WorkoutRoutineCreateRequest reqB = new WorkoutRoutineCreateRequest();
         reqB.setName("Gym B Routine");
-        reqB.setCreatorEmail("gymB@prabhim.com");
         mockMvc.perform(post("/api/v1/workouts")
-                .header("Authorization", "Bearer " + authToken)
+                .header("Authorization", "Bearer " + tokenB)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(reqB))).andExpect(status().isCreated());
 
-        // Query with creatorEmail = gymA@prabhim.com
-        mockMvc.perform(get("/api/v1/workouts?creatorEmail=gymA@prabhim.com"))
+        // Even if Gym A tries passing ?creatorEmail=gymb@prabhim.com, it MUST only see Gym A's routine
+        mockMvc.perform(get("/api/v1/workouts?creatorEmail=gymb@prabhim.com")
+                        .header("Authorization", "Bearer " + tokenA))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success", is(true)))
                 .andExpect(jsonPath("$.data.totalElements", is(1)))
                 .andExpect(jsonPath("$.data.content[0].name", is("Gym A Routine")));
+
+        // Gym B sees only Gym B's routine
+        mockMvc.perform(get("/api/v1/workouts")
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success", is(true)))
+                .andExpect(jsonPath("$.data.totalElements", is(1)))
+                .andExpect(jsonPath("$.data.content[0].name", is("Gym B Routine")));
     }
 }

@@ -24,6 +24,7 @@ public class MemberActivityLog {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "member_id", nullable = false)
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
     private Member member;
 
     @Column(name = "activity_type", nullable = false)
