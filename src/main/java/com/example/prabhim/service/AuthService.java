@@ -161,7 +161,7 @@ public class AuthService {
         session.setBrowser(UserAgentUtils.getBrowser(httpRequest));
         session.setOs(UserAgentUtils.getOs(httpRequest));
         session.setCreatedAt(LocalDateTime.now());
-        session.setExpiresAt(LocalDateTime.now().plusDays(7));
+        session.setExpiresAt(LocalDateTime.now().plusDays(30));
         session.setCurrent(true);
         sessionRepository.save(session);
 
@@ -181,18 +181,17 @@ public class AuthService {
         }
 
         String newAccess = jwtService.generateAccessTokenFromRefresh(refreshToken);
-        String newRefresh = jwtService.rotateRefreshToken(refreshToken);
 
-        // Update stored session if present
+        // Keep the existing valid refresh token stable so concurrent refresh requests
+        // (and clients that only persist the new access token) never race or lose their session.
         Optional<Session> sessionOpt = sessionRepository.findByRefreshToken(refreshToken);
         if (sessionOpt.isPresent()) {
             Session session = sessionOpt.get();
-            session.setRefreshToken(newRefresh);
-            session.setExpiresAt(LocalDateTime.now().plusDays(7));
+            session.setExpiresAt(LocalDateTime.now().plusDays(30));
             sessionRepository.save(session);
         }
 
-        return new TokenRefreshResponse(newAccess, newRefresh);
+        return new TokenRefreshResponse(newAccess, refreshToken);
     }
 
     @Transactional
