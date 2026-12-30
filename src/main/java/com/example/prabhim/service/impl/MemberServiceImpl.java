@@ -53,6 +53,7 @@ import com.example.prabhim.repository.BodyMeasurementRepository;
 import com.example.prabhim.repository.DietPlanRepository;
 import com.example.prabhim.repository.MemberActivityLogRepository;
 import com.example.prabhim.repository.MemberRepository;
+import com.example.prabhim.repository.MembershipEmailReminderRepository;
 import com.example.prabhim.repository.MembershipPlanRepository;
 import com.example.prabhim.repository.MembershipRepository;
 import com.example.prabhim.repository.PaymentRepository;
@@ -70,6 +71,7 @@ public class MemberServiceImpl implements MemberService {
 
     private final MemberRepository memberRepository;
     private final MembershipRepository membershipRepository;
+    private final MembershipEmailReminderRepository membershipEmailReminderRepository;
     private final MembershipPlanRepository membershipPlanRepository;
     private final AttendanceRepository attendanceRepository;
     private final PaymentRepository paymentRepository;
@@ -85,6 +87,7 @@ public class MemberServiceImpl implements MemberService {
     public MemberServiceImpl(
             MemberRepository memberRepository,
             MembershipRepository membershipRepository,
+            MembershipEmailReminderRepository membershipEmailReminderRepository,
             MembershipPlanRepository membershipPlanRepository,
             AttendanceRepository attendanceRepository,
             PaymentRepository paymentRepository,
@@ -98,6 +101,7 @@ public class MemberServiceImpl implements MemberService {
             TenantContext tenantContext) {
         this.memberRepository = memberRepository;
         this.membershipRepository = membershipRepository;
+        this.membershipEmailReminderRepository = membershipEmailReminderRepository;
         this.membershipPlanRepository = membershipPlanRepository;
         this.attendanceRepository = attendanceRepository;
         this.paymentRepository = paymentRepository;
@@ -312,6 +316,7 @@ public class MemberServiceImpl implements MemberService {
         Membership latestMembership = membershipRepository.findLatestMembershipByMemberId(updated.getId()).orElse(null);
         if (request.getPlanName() != null && !request.getPlanName().trim().isEmpty()) {
             if (latestMembership != null) {
+                LocalDate previousEndDate = latestMembership.getEndDate();
                 latestMembership.setPlanName(request.getPlanName().trim());
                 if (request.getStartDate() != null) {
                     latestMembership.setStartDate(request.getStartDate());
@@ -320,6 +325,10 @@ public class MemberServiceImpl implements MemberService {
                     latestMembership.setEndDate(request.getEndDate());
                 }
                 latestMembership = membershipRepository.save(latestMembership);
+                if (previousEndDate != null && !previousEndDate.equals(latestMembership.getEndDate())) {
+                    membershipEmailReminderRepository.skipPendingByMembershipId(
+                            latestMembership.getId(), "Membership expiry date updated.", LocalDateTime.now());
+                }
             } else {
                 Membership newPlan = new Membership();
                 newPlan.setMember(updated);
@@ -330,11 +339,16 @@ public class MemberServiceImpl implements MemberService {
                 latestMembership = membershipRepository.save(newPlan);
             }
         } else if (latestMembership != null && request.getEndDate() != null) {
+            LocalDate previousEndDate = latestMembership.getEndDate();
             latestMembership.setEndDate(request.getEndDate());
             if (request.getStartDate() != null) {
                 latestMembership.setStartDate(request.getStartDate());
             }
             latestMembership = membershipRepository.save(latestMembership);
+            if (previousEndDate != null && !previousEndDate.equals(latestMembership.getEndDate())) {
+                membershipEmailReminderRepository.skipPendingByMembershipId(
+                        latestMembership.getId(), "Membership expiry date updated.", LocalDateTime.now());
+            }
         }
 
         String actorName = resolveActorName(actorUserId);
@@ -419,6 +433,7 @@ public class MemberServiceImpl implements MemberService {
         Membership latestMembership = membershipRepository.findLatestMembershipByMemberId(updated.getId()).orElse(null);
         if (request.getPlanName() != null && !request.getPlanName().trim().isEmpty()) {
             if (latestMembership != null) {
+                LocalDate previousEndDate = latestMembership.getEndDate();
                 latestMembership.setPlanName(request.getPlanName().trim());
                 if (request.getStartDate() != null) {
                     latestMembership.setStartDate(request.getStartDate());
@@ -427,6 +442,10 @@ public class MemberServiceImpl implements MemberService {
                     latestMembership.setEndDate(request.getEndDate());
                 }
                 latestMembership = membershipRepository.save(latestMembership);
+                if (previousEndDate != null && !previousEndDate.equals(latestMembership.getEndDate())) {
+                    membershipEmailReminderRepository.skipPendingByMembershipId(
+                            latestMembership.getId(), "Membership expiry date updated.", LocalDateTime.now());
+                }
             } else {
                 Membership newPlan = new Membership();
                 newPlan.setMember(updated);
@@ -437,11 +456,16 @@ public class MemberServiceImpl implements MemberService {
                 latestMembership = membershipRepository.save(newPlan);
             }
         } else if (latestMembership != null && request.getEndDate() != null) {
+            LocalDate previousEndDate = latestMembership.getEndDate();
             latestMembership.setEndDate(request.getEndDate());
             if (request.getStartDate() != null) {
                 latestMembership.setStartDate(request.getStartDate());
             }
             latestMembership = membershipRepository.save(latestMembership);
+            if (previousEndDate != null && !previousEndDate.equals(latestMembership.getEndDate())) {
+                membershipEmailReminderRepository.skipPendingByMembershipId(
+                        latestMembership.getId(), "Membership expiry date updated.", LocalDateTime.now());
+            }
         }
 
         String actorName = resolveActorName(actorUserId);
@@ -464,6 +488,12 @@ public class MemberServiceImpl implements MemberService {
     public void deleteMember(UUID id, UUID actorUserId) {
         User currentUser = resolveCurrentUser(actorUserId);
         Member member = findOwnedMemberOrThrow(id, currentUser);
+
+        // Skip any pending/failed expiry reminders before removing memberships
+        LocalDateTime now = LocalDateTime.now();
+        membershipRepository.findByMemberIdOrderByCreatedAtDesc(id)
+                .forEach(ms -> membershipEmailReminderRepository.skipPendingByMembershipId(
+                        ms.getId(), "Membership deleted with member.", now));
 
         // Cascade delete child entities
         membershipRepository.deleteByMemberId(id);
@@ -711,6 +741,12 @@ public class MemberServiceImpl implements MemberService {
         newMembership.setAutoRenew(request != null && request.getAutoRenew() != null ? request.getAutoRenew() : false);
 
         Membership savedMembership = membershipRepository.save(newMembership);
+
+        // Skip any pending/failed expiry reminders for previous membership cycles
+        if (latestMembership != null && latestMembership.getId() != null) {
+            membershipEmailReminderRepository.skipPendingByMembershipId(
+                    latestMembership.getId(), "Membership renewed.", LocalDateTime.now());
+        }
 
         // Update member status to ACTIVE
         member.setStatus(MemberStatus.ACTIVE);

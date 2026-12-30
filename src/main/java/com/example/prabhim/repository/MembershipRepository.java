@@ -46,5 +46,29 @@ public interface MembershipRepository extends JpaRepository<Membership, UUID> {
 
     List<Membership> findByEndDateBetweenOrderByEndDateAsc(LocalDate startDate, LocalDate endDate);
 
+    @Query("""
+            SELECT m FROM Membership m
+            JOIN FETCH m.member mem
+            JOIN FETCH mem.user u
+            WHERE m.status = com.example.prabhim.entity.enums.MembershipStatus.ACTIVE
+              AND m.endDate = :endDate
+            ORDER BY u.id ASC, m.id ASC
+            """)
+    List<Membership> findActiveByEndDateWithMemberAndOwner(@Param("endDate") LocalDate endDate);
+
+    @Query("""
+            SELECT CASE WHEN COUNT(m) > 0 THEN true ELSE false END
+            FROM Membership m
+            WHERE m.member.id = :memberId
+              AND m.id <> :currentMembershipId
+              AND m.status = com.example.prabhim.entity.enums.MembershipStatus.ACTIVE
+              AND m.endDate > :endDate
+            """)
+    boolean existsActiveRenewedMembershipAfter(
+            @Param("memberId") UUID memberId,
+            @Param("currentMembershipId") UUID currentMembershipId,
+            @Param("endDate") LocalDate endDate
+    );
+
     void deleteByMemberId(UUID memberId);
 }
