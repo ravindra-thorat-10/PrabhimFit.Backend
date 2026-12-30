@@ -1,15 +1,21 @@
 package com.example.prabhim.service;
 
 import java.io.UnsupportedEncodingException;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+
+import com.example.prabhim.entity.enums.ReminderType;
 
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
@@ -123,6 +129,147 @@ public class EmailService {
             return smtpUsername.trim();
         }
         return null;
+    }
+
+    /**
+     * Synchronously sends a personalized membership expiry reminder via the existing SMTP server.
+     * Throws an exception if SMTP is not configured or rejects the message so the caller can
+     * accurately record SENT vs FAILED status and schedule retries.
+     */
+    public void sendMembershipExpiryReminderEmail(
+            String toEmail,
+            String subject,
+            String plainTextBody,
+            String htmlBody,
+            String organizationName) throws MessagingException, UnsupportedEncodingException {
+        String senderAddress = resolveSenderAddress();
+        if (mailSender == null || smtpHost == null || smtpHost.isBlank() || senderAddress == null) {
+            throw new IllegalStateException("SMTP host or authorized sender mailbox is not configured.");
+        }
+
+        MimeMessage message = mailSender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
+        String effectiveFromName = (organizationName != null && !organizationName.isBlank())
+                ? organizationName.trim()
+                : (fromName != null && !fromName.isBlank() ? fromName.trim() : "PrabhimFit");
+        helper.setFrom(senderAddress, effectiveFromName);
+        helper.setTo(toEmail.trim());
+        helper.setSubject(subject);
+        helper.setText(plainTextBody, htmlBody);
+
+        try {
+            mailSender.send(message);
+            log.info("Membership expiry reminder accepted by SMTP for [{}] with subject [{}]", toEmail, subject);
+        } catch (MailException ex) {
+            log.error("SMTP rejected membership expiry reminder for [{}]: {}", toEmail, ex.getMessage());
+            throw ex;
+        }
+    }
+
+    public String buildMembershipExpirySubject(ReminderType reminderType) {
+        return reminderType == ReminderType.ONE_DAY
+                ? "Your Gym Membership Expires Tomorrow"
+                : "Your Gym Membership Expires in 7 Days";
+    }
+
+    public String buildMembershipExpiryPlainText(
+            String memberName,
+            String organizationName,
+            LocalDate expiryDate,
+            ReminderType reminderType) {
+        String safeMember = (memberName != null && !memberName.isBlank()) ? memberName.trim() : "Member";
+        String safeOrg = (organizationName != null && !organizationName.isBlank()) ? organizationName.trim() : "PrabhimFit";
+        String formattedDate = formatExpiryDate(expiryDate);
+        String timingLine = reminderType == ReminderType.ONE_DAY
+                ? "Your " + safeOrg + " membership expires tomorrow."
+                : "Your " + safeOrg + " membership will expire in 7 days.";
+
+        return "Hello " + safeMember + ",\n\n"
+                + timingLine + "\n\n"
+                + "Expiry Date: " + formattedDate + ".\n\n"
+                + "Please renew your membership to continue enjoying our services.\n\n"
+                + "Thank you,\n"
+                + safeOrg + " Team";
+    }
+
+    public String buildMembershipExpiryHtml(
+            String memberName,
+            String organizationName,
+            LocalDate expiryDate,
+            ReminderType reminderType) {
+        String safeMember = escapeHtml((memberName != null && !memberName.isBlank()) ? memberName.trim() : "Member");
+        String safeOrg = escapeHtml((organizationName != null && !organizationName.isBlank()) ? organizationName.trim() : "PrabhimFit");
+        String formattedDate = escapeHtml(formatExpiryDate(expiryDate));
+        boolean isOneDay = reminderType == ReminderType.ONE_DAY;
+        String headline = isOneDay ? "Your membership expires tomorrow" : "Your membership expires in 7 days";
+        String timingSentence = isOneDay
+                ? "Your <strong>" + safeOrg + "</strong> membership expires <strong>tomorrow</strong>."
+                : "Your <strong>" + safeOrg + "</strong> membership will expire in <strong>7 days</strong>.";
+        String badgeText = isOneDay ? "EXPIRES TOMORROW" : "7 DAYS REMAINING";
+        String badgeColor = isOneDay ? "#dc2626" : "#d97706";
+
+        return "<!DOCTYPE html>"
+                + "<html>"
+                + "<head>"
+                + "<meta charset='UTF-8'>"
+                + "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
+                + "<style>"
+                + "  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 0; }"
+                + "  .container { max-width: 540px; margin: 40px auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0; }"
+                + "  .header { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 28px; text-align: center; }"
+                + "  .brand { color: #38bdf8; font-size: 22px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase; margin: 0; }"
+                + "  .content { padding: 32px 28px; color: #334155; line-height: 1.6; font-size: 15px; }"
+                + "  .badge { display: inline-block; background-color: " + badgeColor + "; color: #ffffff; font-size: 11px; font-weight: 700; letter-spacing: 1px; padding: 4px 10px; border-radius: 999px; margin-bottom: 14px; }"
+                + "  .title { font-size: 20px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 12px; }"
+                + "  .expiry-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; margin: 20px 0; text-align: center; }"
+                + "  .expiry-label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 1px; }"
+                + "  .expiry-date { font-size: 20px; font-weight: 700; color: #0f172a; margin-top: 4px; }"
+                + "  .footer { background-color: #f8fafc; padding: 20px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; }"
+                + "</style>"
+                + "</head>"
+                + "<body>"
+                + "  <div class='container'>"
+                + "    <div class='header'>"
+                + "      <h1 class='brand'>" + safeOrg + "</h1>"
+                + "    </div>"
+                + "    <div class='content'>"
+                + "      <span class='badge'>" + badgeText + "</span>"
+                + "      <h2 class='title'>" + headline + "</h2>"
+                + "      <p>Hello " + safeMember + ",</p>"
+                + "      <p>" + timingSentence + "</p>"
+                + "      <div class='expiry-card'>"
+                + "        <div class='expiry-label'>Expiry Date</div>"
+                + "        <div class='expiry-date'>" + formattedDate + "</div>"
+                + "      </div>"
+                + "      <p>Please renew your membership to continue enjoying our services.</p>"
+                + "      <p>Thank you,<br/><strong>" + safeOrg + " Team</strong></p>"
+                + "    </div>"
+                + "    <div class='footer'>"
+                + "      &copy; " + java.time.Year.now().getValue() + " " + safeOrg + ". All rights reserved."
+                + "    </div>"
+                + "  </div>"
+                + "</body>"
+                + "</html>";
+    }
+
+    private static String formatExpiryDate(LocalDate date) {
+        if (date == null) {
+            return "N/A";
+        }
+        return date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH));
+    }
+
+    private static String escapeHtml(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     private String buildOtpEmailTemplate(String title, String description, String otp) {
