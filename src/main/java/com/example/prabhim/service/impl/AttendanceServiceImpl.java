@@ -1,5 +1,6 @@
 package com.example.prabhim.service.impl;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -14,6 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +41,9 @@ import com.example.prabhim.security.TenantContext;
 import com.example.prabhim.service.AttendanceService;
 
 import jakarta.annotation.PostConstruct;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.JoinType;
+import jakarta.persistence.criteria.Predicate;
 
 @Service
 @Transactional
@@ -218,35 +224,199 @@ public class AttendanceServiceImpl implements AttendanceService {
 
     @Override
     public Page<AttendanceResponse> getAttendance(String search, LocalDate date, String status, Pageable pageable) {
+        return getAttendance(search, date, null, null, status, null, null, null, null, pageable);
+    }
+
+    @Override
+    public Page<AttendanceResponse> getAttendance(
+            String search,
+            LocalDate date,
+            LocalDate startDate,
+            LocalDate endDate,
+            String status,
+            String role,
+            Boolean isTrainerAttendance,
+            UUID memberId,
+            UUID trainerId,
+            Pageable pageable) {
         User currentUser = tenantContext.requireCurrentUser();
         seedDefaultAttendanceForUser(currentUser);
 
-        LocalDate targetDate = date != null ? date : LocalDate.now();
-        LocalDateTime startOfDay = targetDate.atStartOfDay();
-        LocalDateTime endOfDay = targetDate.atTime(LocalTime.MAX);
+        LocalDate rangeStart = date != null ? date : startDate;
+        LocalDate rangeEnd = date != null ? date : endDate;
+        LocalDateTime startDt = rangeStart != null ? rangeStart.atStartOfDay() : null;
+        LocalDateTime endDt = rangeEnd != null ? rangeEnd.atTime(LocalTime.MAX) : null;
 
-        Pageable effectivePageable = pageable != null ? pageable : PageRequest.of(0, 20);
-        Page<Attendance> page = attendanceRepository.findByFiltersAndUserId(
-                currentUser.getId(), startOfDay, endOfDay, search, status, effectivePageable);
+        String normalizedRole = role != null ? role.trim().toUpperCase(Locale.ROOT) : "";
+        Boolean effectiveTrainerFilter = isTrainerAttendance;
+        if (effectiveTrainerFilter == null) {
+            if ("TRAINER".equals(normalizedRole) || "TRAINERS".equals(normalizedRole)) {
+                effectiveTrainerFilter = Boolean.TRUE;
+            } else if ("MEMBER".equals(normalizedRole) || "MEMBERS".equals(normalizedRole)) {
+                effectiveTrainerFilter = Boolean.FALSE;
+            }
+        }
+        final Boolean trainerFlag = effectiveTrainerFilter;
+        final String normalizedStatus = normalizeAttendanceStatus(status);
+        final String searchTerm = (search != null && !search.trim().isEmpty())
+                ? "%" + search.trim().toLowerCase(Locale.ROOT) + "%"
+                : null;
+
+        Specification<Attendance> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            predicates.add(TenantContext.tenantPredicate(cb, root, currentUser));
+
+            if (startDt != null && endDt != null) {
+                predicates.add(cb.between(root.get("checkInTime"), startDt, endDt));
+            } else if (startDt != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("checkInTime"), startDt));
+            } else if (endDt != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("checkInTime"), endDt));
+            }
+
+            if (Boolean.TRUE.equals(trainerFlag)) {
+                predicates.add(cb.or(
+                        cb.isTrue(root.get("isTrainerAttendance")),
+                        cb.isNotNull(root.get("trainer"))
+                ));
+            } else if (Boolean.FALSE.equals(trainerFlag)) {
+                predicates.add(cb.and(
+                        cb.or(cb.isNull(root.get("isTrainerAttendance")), cb.isFalse(root.get("isTrainerAttendance"))),
+                        cb.isNull(root.get("trainer"))
+                ));
+            }
+
+            if (memberId != null) {
+                predicates.add(cb.equal(root.get("member").get("id"), memberId));
+            }
+            if (trainerId != null) {
+                predicates.add(cb.equal(root.get("trainer").get("id"), trainerId));
+            }
+
+            if (normalizedStatus != null && !"ALL".equals(normalizedStatus)) {
+                if ("IN_GYM".equals(normalizedStatus)) {
+                    predicates.add(cb.isNull(root.get("checkOutTime")));
+                    predicates.add(cb.not(cb.upper(cb.coalesce(root.get("status"), "PRESENT"))
+                            .in("CHECKED_OUT", "ABSENT", "PAID_LEAVE", "WEEKLY_OFF")));
+                } else if ("CHECKED_OUT".equals(normalizedStatus)) {
+                    predicates.add(cb.or(
+                            cb.isNotNull(root.get("checkOutTime")),
+                            cb.equal(cb.upper(cb.coalesce(root.get("status"), "")), "CHECKED_OUT")
+                    ));
+                } else {
+                    predicates.add(cb.equal(cb.upper(cb.coalesce(root.get("status"), "PRESENT")), normalizedStatus));
+                }
+            }
+
+            if (searchTerm != null) {
+                Join<Attendance, Member> mJoin = root.join("member", JoinType.LEFT);
+                Join<Attendance, Trainer> tJoin = root.join("trainer", JoinType.LEFT);
+                Predicate memberMatch = cb.and(
+                        cb.isNotNull(mJoin.get("id")),
+                        cb.or(
+                                cb.like(cb.lower(cb.concat(cb.concat(cb.coalesce(mJoin.get("firstName"), ""), " "),
+                                        cb.coalesce(mJoin.get("lastName"), ""))), searchTerm),
+                                cb.like(cb.lower(cb.coalesce(mJoin.get("memberCode"), "")), searchTerm),
+                                cb.like(cb.coalesce(mJoin.get("phone"), ""), searchTerm)
+                        )
+                );
+                Predicate trainerMatch = cb.and(
+                        cb.isNotNull(tJoin.get("id")),
+                        cb.or(
+                                cb.like(cb.lower(cb.coalesce(tJoin.get("fullName"), "")), searchTerm),
+                                cb.like(cb.lower(cb.coalesce(tJoin.get("trainerCode"), "")), searchTerm),
+                                cb.like(cb.coalesce(tJoin.get("phone"), ""), searchTerm)
+                        )
+                );
+                Predicate notesMatch = cb.like(cb.lower(cb.coalesce(root.get("notes"), "")), searchTerm);
+                predicates.add(cb.or(memberMatch, trainerMatch, notesMatch));
+            }
+
+            return cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Pageable effectivePageable = pageable != null
+                ? (pageable.getSort().isSorted()
+                    ? pageable
+                    : PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(Sort.Direction.DESC, "checkInTime")))
+                : PageRequest.of(0, 20, Sort.by(Sort.Direction.DESC, "checkInTime"));
+
+        Page<Attendance> page = attendanceRepository.findAll(spec, effectivePageable);
         return page.map(AttendanceResponse::fromEntity);
     }
 
     @Override
     public AttendanceStatsResponse getAttendanceStats(LocalDate date) {
+        return getAttendanceStats(date, null, null, null);
+    }
+
+    @Override
+    public AttendanceStatsResponse getAttendanceStats(LocalDate date, LocalDate startDate, LocalDate endDate, String role) {
         User currentUser = tenantContext.requireCurrentUser();
         seedDefaultAttendanceForUser(currentUser);
 
-        LocalDate targetDate = date != null ? date : LocalDate.now();
-        LocalDateTime startOfDay = targetDate.atStartOfDay();
-        LocalDateTime endOfDay = targetDate.atTime(LocalTime.MAX);
+        LocalDate rangeStart = date != null ? date : startDate;
+        LocalDate rangeEnd = date != null ? date : endDate;
+        if (rangeStart == null && rangeEnd == null) {
+            rangeStart = LocalDate.now();
+            rangeEnd = LocalDate.now();
+        }
+        LocalDateTime startDt = rangeStart != null ? rangeStart.atStartOfDay() : null;
+        LocalDateTime endDt = rangeEnd != null ? rangeEnd.atTime(LocalTime.MAX) : null;
+
+        String normalizedRole = role != null ? role.trim().toUpperCase(Locale.ROOT) : "";
+        boolean onlyTrainers = "TRAINER".equals(normalizedRole) || "TRAINERS".equals(normalizedRole);
+        boolean onlyMembers = "MEMBER".equals(normalizedRole) || "MEMBERS".equals(normalizedRole);
+
+        List<Attendance> rows = (startDt != null && endDt != null)
+                ? attendanceRepository.findByUserIdAndCheckInTimeBetweenOrderByCheckInTimeDesc(currentUser.getId(), startDt, endDt)
+                : attendanceRepository.findAll((root, q, cb) -> TenantContext.tenantPredicate(cb, root, currentUser));
+
+        long onTime = 0;
+        long late = 0;
+        long inGym = 0;
+        long checkedOut = 0;
+        long absent = 0;
+        long halfDay = 0;
+        long paidLeave = 0;
+        long weeklyOff = 0;
+        long total = 0;
+
+        for (Attendance a : rows) {
+            boolean isTrainerRec = Boolean.TRUE.equals(a.getIsTrainerAttendance()) || a.getTrainer() != null;
+            if (onlyTrainers && !isTrainerRec) continue;
+            if (onlyMembers && isTrainerRec) continue;
+
+            total++;
+            String st = normalizeAttendanceStatus(a.getStatus());
+            if ("PRESENT".equals(st)) onTime++;
+            else if ("LATE".equals(st)) late++;
+            else if ("ABSENT".equals(st)) absent++;
+            else if ("HALF_DAY".equals(st)) halfDay++;
+            else if ("PAID_LEAVE".equals(st)) paidLeave++;
+            else if ("WEEKLY_OFF".equals(st)) weeklyOff++;
+
+            boolean hasCheckedOut = a.getCheckOutTime() != null || "CHECKED_OUT".equals(st);
+            boolean isOffDay = "ABSENT".equals(st) || "PAID_LEAVE".equals(st) || "WEEKLY_OFF".equals(st);
+            if (hasCheckedOut) {
+                checkedOut++;
+            } else if (!isOffDay) {
+                inGym++;
+            }
+        }
 
         AttendanceStatsResponse stats = new AttendanceStatsResponse();
-        stats.setOnTimeCheckInsToday(attendanceRepository.countOnTimeCheckInsBetweenByUserId(
-                currentUser.getId(), startOfDay, endOfDay));
-        stats.setLateArrivalsToday(attendanceRepository.countLateArrivalsBetweenByUserId(
-                currentUser.getId(), startOfDay, endOfDay));
+        stats.setOnTimeCheckInsToday(onTime);
+        stats.setLateArrivalsToday(late);
+        stats.setCurrentlyInGym(inGym);
+        stats.setCheckedOutCount(checkedOut);
+        stats.setAbsentCount(absent);
+        stats.setHalfDayCount(halfDay);
+        stats.setPaidLeaveCount(paidLeave);
+        stats.setWeeklyOffCount(weeklyOff);
+        stats.setTotalRecords(total);
         stats.setTotalRegisteredAthletes(memberRepository.countByUserId(currentUser.getId()));
-        stats.setSelectedDate(targetDate);
+        stats.setSelectedDate(date != null ? date : (rangeStart != null && rangeStart.equals(rangeEnd) ? rangeStart : null));
         return stats;
     }
 
@@ -304,8 +474,18 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         LocalDate date = request.resolveSessionDate();
-        LocalDateTime checkIn = request.resolveCheckInTime(date);
-        LocalDateTime checkOut = request.resolveCheckOutTime(date);
+        String normalizedStatus = normalizeAttendanceStatus(request.getStatus());
+        if (normalizedStatus == null || normalizedStatus.isEmpty()) {
+            normalizedStatus = "PRESENT";
+        }
+        boolean isOffDay = isOffDayStatus(normalizedStatus);
+        LocalDateTime checkIn = isOffDay && (request.getCheckInTime() == null || request.getCheckInTime().trim().isEmpty())
+                ? date.atStartOfDay()
+                : request.resolveCheckInTime(date);
+        if (checkIn == null) {
+            checkIn = isOffDay ? date.atStartOfDay() : LocalDateTime.of(date, LocalTime.now());
+        }
+        LocalDateTime checkOut = isOffDay ? null : request.resolveCheckOutTime(date);
 
         Attendance attendance = new Attendance();
         attendance.setUser(currentUser);
@@ -315,12 +495,21 @@ public class AttendanceServiceImpl implements AttendanceService {
         attendance.setIsTrainerAttendance(trainerMode);
         attendance.setCheckInTime(checkIn);
         attendance.setCheckOutTime(checkOut);
-        attendance.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "PRESENT");
+        attendance.setStatus(normalizedStatus);
         attendance.setFacility(request.getFacility() != null ? request.getFacility() : "Downtown Flagship - Studio Turnstiles");
         attendance.setVerifiedBy(request.getVerifiedBy() != null ? request.getVerifiedBy() : "Marcus Vance");
         attendance.setMethod("MANUAL");
         if (request.getNotes() != null) {
             attendance.setNotes(request.getNotes().trim());
+        }
+        if (request.getOvertimeHours() != null) {
+            attendance.setOvertimeHours(Math.max(0.0, request.getOvertimeHours()));
+        }
+        if (request.getOvertimePay() != null) {
+            attendance.setOvertimePay(request.getOvertimePay().max(BigDecimal.ZERO));
+        }
+        if (request.getOvertimeNotes() != null) {
+            attendance.setOvertimeNotes(request.getOvertimeNotes().trim());
         }
 
         Attendance saved = attendanceRepository.save(attendance);
@@ -342,17 +531,37 @@ public class AttendanceServiceImpl implements AttendanceService {
         Attendance attendance = findAttendanceRecordOrThrow(id, currentUser);
 
         if (request != null) {
-            LocalDate date = request.getSessionDate() != null ? request.resolveSessionDate() : attendance.getCheckInTime().toLocalDate();
+            LocalDate date = request.getSessionDate() != null
+                    ? request.resolveSessionDate()
+                    : (attendance.getCheckInTime() != null ? attendance.getCheckInTime().toLocalDate() : LocalDate.now());
 
-            if (request.getCheckInTime() != null && !request.getCheckInTime().trim().isEmpty()) {
-                attendance.setCheckInTime(request.resolveCheckInTime(date));
-            }
-            if (request.getCheckOutTime() != null && !request.getCheckOutTime().trim().isEmpty()) {
-                attendance.setCheckOutTime(request.resolveCheckOutTime(date));
-            }
+            String updatedStatus = null;
             if (request.getStatus() != null && !request.getStatus().trim().isEmpty()) {
-                attendance.setStatus(request.getStatus().trim().toUpperCase());
+                updatedStatus = normalizeAttendanceStatus(request.getStatus());
+                attendance.setStatus(updatedStatus);
             }
+
+            if (isOffDayStatus(updatedStatus)) {
+                attendance.setCheckInTime(date.atStartOfDay());
+                attendance.setCheckOutTime(null);
+            } else {
+                if (request.getCheckInTime() != null) {
+                    if (!request.getCheckInTime().trim().isEmpty()) {
+                        LocalDateTime parsedIn = request.resolveCheckInTime(date);
+                        if (parsedIn != null) {
+                            attendance.setCheckInTime(parsedIn);
+                        }
+                    }
+                }
+                if (request.getCheckOutTime() != null) {
+                    if (request.getCheckOutTime().trim().isEmpty()) {
+                        attendance.setCheckOutTime(null);
+                    } else {
+                        attendance.setCheckOutTime(request.resolveCheckOutTime(date));
+                    }
+                }
+            }
+
             if (request.getFacility() != null && !request.getFacility().trim().isEmpty()) {
                 attendance.setFacility(request.getFacility().trim());
             }
@@ -361,6 +570,15 @@ public class AttendanceServiceImpl implements AttendanceService {
             }
             if (request.getNotes() != null) {
                 attendance.setNotes(request.getNotes().trim());
+            }
+            if (request.getOvertimeHours() != null) {
+                attendance.setOvertimeHours(Math.max(0.0, request.getOvertimeHours()));
+            }
+            if (request.getOvertimePay() != null) {
+                attendance.setOvertimePay(request.getOvertimePay().max(BigDecimal.ZERO));
+            }
+            if (request.getOvertimeNotes() != null) {
+                attendance.setOvertimeNotes(request.getOvertimeNotes().trim());
             }
         }
 
@@ -398,8 +616,39 @@ public class AttendanceServiceImpl implements AttendanceService {
         }
 
         attendance.setCheckOutTime(checkOutTime);
+        if (request != null && request.getStatus() != null && !request.getStatus().trim().isEmpty()) {
+            attendance.setStatus(normalizeAttendanceStatus(request.getStatus()));
+        }
+        if (request != null && request.getNotes() != null) {
+            attendance.setNotes(request.getNotes().trim());
+        }
         Attendance saved = attendanceRepository.save(attendance);
         return AttendanceResponse.fromEntity(saved);
+    }
+
+    public static String normalizeAttendanceStatus(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String s = raw.trim().toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+        if (s.isEmpty()) {
+            return null;
+        }
+        return switch (s) {
+            case "P" -> "PRESENT";
+            case "A" -> "ABSENT";
+            case "HD", "HALF" -> "HALF_DAY";
+            case "PL", "LEAVE" -> "PAID_LEAVE";
+            case "WO", "WEEKOFF" -> "WEEKLY_OFF";
+            case "CHECKEDOUT", "OUT" -> "CHECKED_OUT";
+            default -> s;
+        };
+    }
+
+    public static boolean isOffDayStatus(String normalizedStatus) {
+        return "ABSENT".equals(normalizedStatus)
+                || "PAID_LEAVE".equals(normalizedStatus)
+                || "WEEKLY_OFF".equals(normalizedStatus);
     }
 
     @Override

@@ -77,6 +77,12 @@ public interface AttendanceRepository extends JpaRepository<Attendance, UUID>, J
 
     List<Attendance> findByUserIdAndCheckInTimeBetweenOrderByCheckInTimeDesc(UUID userId, LocalDateTime start, LocalDateTime end);
 
+    List<Attendance> findByUserIdAndIsTrainerAttendanceTrueAndCheckInTimeBetweenOrderByCheckInTimeDesc(
+            UUID userId, LocalDateTime start, LocalDateTime end);
+
+    List<Attendance> findByUserIdAndTrainerIdAndCheckInTimeBetweenOrderByCheckInTimeDesc(
+            UUID userId, UUID trainerId, LocalDateTime start, LocalDateTime end);
+
     List<Attendance> findByCheckInTimeBetweenOrderByCheckInTimeDesc(LocalDateTime start, LocalDateTime end);
 
     long countByCheckInTimeBetween(LocalDateTime start, LocalDateTime end);

@@ -1,5 +1,6 @@
 package com.example.prabhim.entity;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -12,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 
 @Entity
@@ -65,8 +67,20 @@ public class Attendance {
 
     private String notes;
 
+    @Column(name = "overtime_hours")
+    private Double overtimeHours = 0.0;
+
+    @Column(name = "overtime_pay", precision = 12, scale = 2)
+    private BigDecimal overtimePay = BigDecimal.ZERO;
+
+    @Column(name = "overtime_notes", columnDefinition = "TEXT")
+    private String overtimeNotes;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
 
     public Attendance() {
     }
@@ -85,12 +99,26 @@ public class Attendance {
         if (this.createdAt == null) {
             this.createdAt = LocalDateTime.now();
         }
+        if (this.updatedAt == null) {
+            this.updatedAt = LocalDateTime.now();
+        }
         if (this.checkInTime == null) {
             this.checkInTime = LocalDateTime.now();
         }
         if (this.status == null) {
             this.status = "PRESENT";
         }
+        if (this.overtimeHours == null) {
+            this.overtimeHours = 0.0;
+        }
+        if (this.overtimePay == null) {
+            this.overtimePay = BigDecimal.ZERO;
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        this.updatedAt = LocalDateTime.now();
     }
 
     public UUID getId() {
@@ -224,5 +252,37 @@ public class Attendance {
 
     public void setCreatorEmail(String creatorEmail) {
         this.creatorEmail = creatorEmail;
+    }
+
+    public Double getOvertimeHours() {
+        return overtimeHours;
+    }
+
+    public void setOvertimeHours(Double overtimeHours) {
+        this.overtimeHours = overtimeHours;
+    }
+
+    public BigDecimal getOvertimePay() {
+        return overtimePay;
+    }
+
+    public void setOvertimePay(BigDecimal overtimePay) {
+        this.overtimePay = overtimePay;
+    }
+
+    public String getOvertimeNotes() {
+        return overtimeNotes;
+    }
+
+    public void setOvertimeNotes(String overtimeNotes) {
+        this.overtimeNotes = overtimeNotes;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setUpdatedAt(LocalDateTime updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }
