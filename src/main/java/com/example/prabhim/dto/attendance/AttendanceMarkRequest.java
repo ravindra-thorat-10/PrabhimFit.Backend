@@ -1,6 +1,5 @@
 package com.example.prabhim.dto.attendance;
 
-import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -42,10 +41,6 @@ public class AttendanceMarkRequest {
     private String facility;
     private String verifiedBy;
     private String notes;
-
-    private Double overtimeHours;
-    private BigDecimal overtimePay;
-    private String overtimeNotes;
 
     private String tenantId;
     private String creatorEmail;
@@ -91,14 +86,14 @@ public class AttendanceMarkRequest {
 
     public LocalDateTime resolveCheckInTime(LocalDate date) {
         if (checkInTime == null || checkInTime.trim().isEmpty()) {
-            return LocalDateTime.of(date != null ? date : LocalDate.now(), LocalTime.now());
+            return LocalDateTime.now();
         }
         LocalDateTime fullDt = DtoParsingUtils.parseLocalDateTime(checkInTime);
         if (fullDt != null && checkInTime.contains("T")) {
             return fullDt;
         }
         LocalTime time = parseTimeString(checkInTime.trim());
-        return time != null ? LocalDateTime.of(date != null ? date : LocalDate.now(), time) : null;
+        return time != null ? LocalDateTime.of(date, time) : LocalDateTime.now();
     }
 
     public LocalDateTime resolveCheckOutTime(LocalDate date) {
@@ -110,14 +105,14 @@ public class AttendanceMarkRequest {
             return fullDt;
         }
         LocalTime time = parseTimeString(checkOutTime.trim());
-        return time != null ? LocalDateTime.of(date != null ? date : LocalDate.now(), time) : null;
+        return time != null ? LocalDateTime.of(date, time) : null;
     }
 
     private LocalTime parseTimeString(String s) {
         String clean = s.trim().toUpperCase(Locale.ROOT);
         try {
             if (clean.contains("AM") || clean.contains("PM")) {
-                clean = clean.replaceAll("\\s+", " ");
+                clean = clean.replace("  ", " ");
                 try {
                     return LocalTime.parse(clean, DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH));
                 } catch (Exception e) {
@@ -131,7 +126,7 @@ public class AttendanceMarkRequest {
             }
         } catch (Exception ignored) {
         }
-        return null;
+        return LocalTime.now();
     }
 
     public UUID getMemberId() {
@@ -377,30 +372,5 @@ public class AttendanceMarkRequest {
 
     public void setGymId(String gymId) {
         this.gymId = gymId;
-    }
-
-    public Double getOvertimeHours() {
-        return overtimeHours;
-    }
-
-    public void setOvertimeHours(Object overtimeHours) {
-        BigDecimal bd = DtoParsingUtils.parseBigDecimal(overtimeHours);
-        this.overtimeHours = bd != null ? bd.doubleValue() : null;
-    }
-
-    public BigDecimal getOvertimePay() {
-        return overtimePay;
-    }
-
-    public void setOvertimePay(Object overtimePay) {
-        this.overtimePay = DtoParsingUtils.parseBigDecimal(overtimePay);
-    }
-
-    public String getOvertimeNotes() {
-        return overtimeNotes;
-    }
-
-    public void setOvertimeNotes(String overtimeNotes) {
-        this.overtimeNotes = overtimeNotes;
     }
 }

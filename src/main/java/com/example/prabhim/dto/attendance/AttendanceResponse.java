@@ -1,8 +1,6 @@
 package com.example.prabhim.dto.attendance;
 
-import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.UUID;
@@ -41,13 +39,8 @@ public class AttendanceResponse {
     private String notes;
     private String date;
     private String sessionDateStr;
-    private Double overtimeHours;
-    private BigDecimal overtimePay;
-    private String overtimeNotes;
     private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
 
-    private UUID userId;
     private String tenantId;
     private String creatorEmail;
     private String gymId;
@@ -87,25 +80,12 @@ public class AttendanceResponse {
         if (Boolean.TRUE.equals(att.getIsTrainerAttendance())) {
             resp.setIsTrainerAttendance(true);
         }
-        String resolvedStatus = att.getStatus() != null ? att.getStatus().toUpperCase(Locale.ROOT) : "PRESENT";
-        boolean isOffDayStatus = "ABSENT".equals(resolvedStatus)
-                || "PAID_LEAVE".equals(resolvedStatus)
-                || "WEEKLY_OFF".equals(resolvedStatus);
-        boolean isMidnightPlaceholder = att.getCheckInTime() != null
-                && att.getCheckInTime().toLocalTime().equals(LocalTime.MIDNIGHT)
-                && att.getCheckOutTime() == null
-                && isOffDayStatus;
-
+        resp.setCheckInTime(att.getCheckInTime());
         if (att.getCheckInTime() != null) {
+            String formattedTime = formatTime(att.getCheckInTime());
+            resp.setCheckInTimeFormatted(formattedTime);
             resp.setDate(att.getCheckInTime().toLocalDate().toString());
             resp.setSessionDateStr(att.getCheckInTime().toLocalDate().format(DateTimeFormatter.ofPattern("dd-MM-yyyy")));
-            if (!isMidnightPlaceholder) {
-                resp.setCheckInTime(att.getCheckInTime());
-                resp.setCheckInTimeFormatted(formatTime(att.getCheckInTime()));
-            } else {
-                resp.setCheckInTime(null);
-                resp.setCheckInTimeFormatted("");
-            }
         }
         resp.setCheckOutTime(att.getCheckOutTime());
         if (att.getCheckOutTime() != null) {
@@ -114,22 +94,15 @@ public class AttendanceResponse {
         } else {
             resp.setCheckedOut(false);
         }
-        resp.setStatus(resolvedStatus);
+        resp.setStatus(att.getStatus() != null ? att.getStatus() : "PRESENT");
         String verifier = att.getVerifiedBy() != null ? att.getVerifiedBy() : "Marcus Vance";
         resp.setVerifiedBy(verifier);
         resp.setMarkedBy(verifier);
         resp.setFacility(att.getFacility() != null ? att.getFacility() : "Downtown Flagship - Studio Turnstiles");
         resp.setMethod(att.getMethod() != null ? att.getMethod() : "RFID");
         resp.setNotes(att.getNotes());
-        resp.setOvertimeHours(att.getOvertimeHours() != null ? att.getOvertimeHours() : 0.0);
-        resp.setOvertimePay(att.getOvertimePay() != null ? att.getOvertimePay() : BigDecimal.ZERO);
-        resp.setOvertimeNotes(att.getOvertimeNotes());
         resp.setCreatedAt(att.getCreatedAt());
-        resp.setUpdatedAt(att.getUpdatedAt());
 
-        if (att.getUser() != null) {
-            resp.setUserId(att.getUser().getId());
-        }
         String ownerEmail = att.getTenantId();
         if (ownerEmail == null || ownerEmail.isBlank()) {
             ownerEmail = att.getCreatorEmail();
@@ -513,46 +486,6 @@ public class AttendanceResponse {
 
     public void setTrainer(AttendanceTrainerSummary trainer) {
         this.trainer = trainer;
-    }
-
-    public UUID getUserId() {
-        return userId;
-    }
-
-    public void setUserId(UUID userId) {
-        this.userId = userId;
-    }
-
-    public Double getOvertimeHours() {
-        return overtimeHours;
-    }
-
-    public void setOvertimeHours(Double overtimeHours) {
-        this.overtimeHours = overtimeHours;
-    }
-
-    public BigDecimal getOvertimePay() {
-        return overtimePay;
-    }
-
-    public void setOvertimePay(BigDecimal overtimePay) {
-        this.overtimePay = overtimePay;
-    }
-
-    public String getOvertimeNotes() {
-        return overtimeNotes;
-    }
-
-    public void setOvertimeNotes(String overtimeNotes) {
-        this.overtimeNotes = overtimeNotes;
-    }
-
-    public LocalDateTime getUpdatedAt() {
-        return updatedAt;
-    }
-
-    public void setUpdatedAt(LocalDateTime updatedAt) {
-        this.updatedAt = updatedAt;
     }
 
     @JsonProperty("_id")

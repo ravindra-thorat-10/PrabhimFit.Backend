@@ -9,8 +9,6 @@ public class AttendanceCheckOutRequest {
 
     private String checkOutTime;
     private LocalDateTime checkOutDateTime;
-    private String status;
-    private String notes;
 
     public AttendanceCheckOutRequest() {
     }
@@ -33,21 +31,5 @@ public class AttendanceCheckOutRequest {
 
     public void setCheckOutDateTime(LocalDateTime checkOutDateTime) {
         this.checkOutDateTime = checkOutDateTime;
-    }
-
-    public String getStatus() {
-        return status;
-    }
-
-    public void setStatus(String status) {
-        this.status = status;
-    }
-
-    public String getNotes() {
-        return notes;
-    }
-
-    public void setNotes(String notes) {
-        this.notes = notes;
     }
 }

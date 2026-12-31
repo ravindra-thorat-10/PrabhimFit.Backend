@@ -1,7 +1,6 @@
 package com.example.prabhim.controller;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
 
@@ -54,67 +53,31 @@ public class AttendanceController {
                 .body(ApiResponse.success("Attendance marked successfully", resp));
     }
 
-    // 2. List All Attendance (supports All Dates, single date, month, date range, role, status, memberId, trainerId)
+    // 2. List All Attendance
     @GetMapping({"", "/"})
     public ResponseEntity<ApiResponse<Page<AttendanceResponse>>> getAllAttendance(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String date,
-            @RequestParam(required = false) String month,
-            @RequestParam(required = false) String startDate,
-            @RequestParam(required = false) String endDate,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false) String role,
-            @RequestParam(required = false) Boolean isTrainerAttendance,
-            @RequestParam(required = false) UUID memberId,
-            @RequestParam(required = false) UUID trainerId,
             @RequestParam(required = false) String creatorEmail,
             @RequestParam(required = false) String gymId,
             @RequestParam(required = false) String tenantId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "100") int size
     ) {
-        LocalDate parsedDate = parseOptionalDateParam(date);
-        LocalDate parsedStart = parseOptionalDateParam(startDate);
-        LocalDate parsedEnd = parseOptionalDateParam(endDate);
-        if (parsedDate == null && parsedStart == null && parsedEnd == null && month != null && !month.trim().isEmpty()) {
-            try {
-                YearMonth ym = YearMonth.parse(month.trim());
-                parsedStart = ym.atDay(1);
-                parsedEnd = ym.atEndOfMonth();
-            } catch (Exception ignored) {
-            }
-        }
+        LocalDate parsedDate = parseDateParam(date);
         Pageable pageable = PageRequest.of(page, size);
-        Page<AttendanceResponse> results = attendanceService.getAttendance(
-                search, parsedDate, parsedStart, parsedEnd, status, role, isTrainerAttendance, memberId, trainerId, pageable
-        );
+        Page<AttendanceResponse> results = attendanceService.getAttendance(search, parsedDate, status, pageable);
         return ResponseEntity.ok(ApiResponse.success("Attendance records retrieved successfully", results));
     }
 
     // 3. Attendance Stats
     @GetMapping({"/stats", "/stats/"})
     public ResponseEntity<ApiResponse<AttendanceStatsResponse>> getAttendanceStats(
-            @RequestParam(required = false) String date,
-            @RequestParam(required = false) String month,
-            @RequestParam(required = false) String startDate,
-            @RequestParam(required = false) String endDate,
-            @RequestParam(required = false) String role
+            @RequestParam(required = false) String date
     ) {
-        LocalDate parsedDate = parseOptionalDateParam(date);
-        LocalDate parsedStart = parseOptionalDateParam(startDate);
-        LocalDate parsedEnd = parseOptionalDateParam(endDate);
-        if (parsedDate == null && parsedStart == null && parsedEnd == null && month != null && !month.trim().isEmpty()) {
-            try {
-                YearMonth ym = YearMonth.parse(month.trim());
-                parsedStart = ym.atDay(1);
-                parsedEnd = ym.atEndOfMonth();
-            } catch (Exception ignored) {
-            }
-        }
-        if (parsedDate == null && parsedStart == null && parsedEnd == null) {
-            parsedDate = LocalDate.now();
-        }
-        AttendanceStatsResponse stats = attendanceService.getAttendanceStats(parsedDate, parsedStart, parsedEnd, role);
+        LocalDate parsedDate = parseDateParam(date);
+        AttendanceStatsResponse stats = attendanceService.getAttendanceStats(parsedDate);
         return ResponseEntity.ok(ApiResponse.success("Attendance stats retrieved successfully", stats));
     }
 
@@ -182,9 +145,9 @@ public class AttendanceController {
         return ResponseEntity.ok(ApiResponse.success("Attendance deleted successfully", null));
     }
 
-    private LocalDate parseOptionalDateParam(String dateStr) {
-        if (dateStr == null || dateStr.trim().isEmpty() || "ALL".equalsIgnoreCase(dateStr.trim())) {
-            return null;
+    private LocalDate parseDateParam(String dateStr) {
+        if (dateStr == null || dateStr.trim().isEmpty()) {
+            return LocalDate.now();
         }
         String clean = dateStr.trim();
         try {
@@ -198,11 +161,6 @@ public class AttendanceController {
             }
         } catch (Exception ignored) {
         }
-        return null;
-    }
-
-    private LocalDate parseDateParam(String dateStr) {
-        LocalDate parsed = parseOptionalDateParam(dateStr);
-        return parsed != null ? parsed : LocalDate.now();
+        return LocalDate.now();
     }
 }
