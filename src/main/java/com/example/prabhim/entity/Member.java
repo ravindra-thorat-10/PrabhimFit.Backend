@@ -73,6 +73,11 @@ public class Member {
     private User trainer;
 
     @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "assigned_trainer_id")
+    @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.SET_NULL)
+    private Trainer assignedTrainer;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
     @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
     private User user;
@@ -245,6 +250,14 @@ public class Member {
 
     public void setTrainer(User trainer) {
         this.trainer = trainer;
+    }
+
+    public Trainer getAssignedTrainer() {
+        return assignedTrainer;
+    }
+
+    public void setAssignedTrainer(Trainer assignedTrainer) {
+        this.assignedTrainer = assignedTrainer;
     }
 
     public User getUser() {

@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.closeTo;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
@@ -23,6 +25,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -33,9 +37,12 @@ import com.example.prabhim.dto.RegisterRequest;
 import com.example.prabhim.dto.trainer.TrainerCreateRequest;
 import com.example.prabhim.dto.trainer.TrainerUpdateRequest;
 import com.example.prabhim.entity.DietPlan;
+import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Trainer;
 import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.WorkoutRoutine;
+import com.example.prabhim.entity.enums.Gender;
+import com.example.prabhim.entity.enums.MemberStatus;
 import com.example.prabhim.repository.AttendanceRepository;
 import com.example.prabhim.repository.DietPlanRepository;
 import com.example.prabhim.repository.MemberActivityLogRepository;
@@ -383,5 +390,208 @@ class TrainerControllerTest {
         mockMvc.perform(get("/api/v1/trainers/" + trainerId)
                         .header("Authorization", "Bearer " + authToken))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("8. Staff Type, Emergency Contact, Custom Code, Real Stats, Export CSV & Tenant Isolation")
+    void testStaffTypeEmergencyContactStatsExportAndIsolation() throws Exception {
+        User owner = userRepository.findByEmail("admin@gymos.com").orElseThrow();
+
+        // Create Trainer with custom code, nested emergencyContact, and profileImage alias
+        Map<String, Object> trainerPayload = new LinkedHashMap<>();
+        trainerPayload.put("fullName", "Priya Sharma");
+        trainerPayload.put("trainerCode", "TR-501");
+        trainerPayload.put("email", "priya.custom@gym.com");
+        trainerPayload.put("phone", "9876543211");
+        trainerPayload.put("staffType", "TRAINER");
+        trainerPayload.put("specialization", "Yoga & Mobility");
+        trainerPayload.put("experience", "2 Years");
+        trainerPayload.put("monthlySalary", "38000");
+        trainerPayload.put("profileImage", "https://example.com/priya.png");
+        trainerPayload.put("emergencyContact", Map.of(
+                "name", "Rajesh Sharma",
+                "phone", "9876500001",
+                "relation", "Spouse"
+        ));
+        trainerPayload.put("status", "ACTIVE");
+
+        MvcResult trRes = mockMvc.perform(post("/api/v1/trainers")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(trainerPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.trainerCode", is("TR-501")))
+                .andExpect(jsonPath("$.data.staffType", is("TRAINER")))
+                .andExpect(jsonPath("$.data.roleCategory", is("TRAINER")))
+                .andExpect(jsonPath("$.data.emergencyContactName", is("Rajesh Sharma")))
+                .andExpect(jsonPath("$.data.emergencyContactPhone", is("9876500001")))
+                .andExpect(jsonPath("$.data.emergencyContactRelation", is("Spouse")))
+                .andExpect(jsonPath("$.data.emergencyContact.name", is("Rajesh Sharma")))
+                .andExpect(jsonPath("$.data.avatar", is("https://example.com/priya.png")))
+                .andExpect(jsonPath("$.data.profileImage", is("https://example.com/priya.png")))
+                .andExpect(jsonPath("$.data.userId", is(owner.getId().toString())))
+                .andReturn();
+        String priyaId = objectMapper.readTree(trRes.getResponse().getContentAsString()).path("data").path("id").asText();
+        Trainer priya = trainerRepository.findById(UUID.fromString(priyaId)).orElseThrow();
+
+        // Duplicate custom trainerCode -> 400 Bad Request
+        Map<String, Object> dupCodePayload = new LinkedHashMap<>(trainerPayload);
+        dupCodePayload.put("email", "other.email@gym.com");
+        mockMvc.perform(post("/api/v1/trainers")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dupCodePayload)))
+                .andExpect(status().isBadRequest());
+
+        // Create Staff member
+        Map<String, Object> staffPayload = new LinkedHashMap<>();
+        staffPayload.put("fullName", "Neha Desk");
+        staffPayload.put("email", "neha.desk@gym.com");
+        staffPayload.put("phone", "9876543222");
+        staffPayload.put("roleCategory", "STAFF");
+        staffPayload.put("specialization", "Receptionist");
+        staffPayload.put("experience", "6 Years");
+        staffPayload.put("monthlySalary", "22000");
+        staffPayload.put("status", "INACTIVE");
+
+        mockMvc.perform(post("/api/v1/trainers")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(staffPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.staffType", is("STAFF")))
+                .andExpect(jsonPath("$.data.status", is("INACTIVE")));
+
+        // Assign 1 member to Priya (real Trainer entity) via PUT /api/v1/members/{id}/assign-trainer
+        Member m = new Member();
+        m.setUser(owner);
+        m.setMemberCode("PF-901");
+        m.setFirstName("Vihan");
+        m.setLastName("Malhotra");
+        m.setEmail("vihan.901@gym.com");
+        m.setPhone("9811122233");
+        m.setGender(Gender.MALE);
+        m.setStatus(MemberStatus.ACTIVE);
+        Member savedMember = memberRepository.save(m);
+
+        mockMvc.perform(put("/api/v1/members/" + savedMember.getId() + "/assign-trainer")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("trainerId", priya.getId().toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.assignedTrainer.id", is(priya.getId().toString())))
+                .andExpect(jsonPath("$.data.assignedTrainerName", is("Priya Sharma")));
+
+        // Verify per-trainer assignedClientsCount / assignedMembersCount / assignedMembers on Trainer API
+        mockMvc.perform(get("/api/v1/trainers/" + priyaId)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.assignedClientsCount", is(1)))
+                .andExpect(jsonPath("$.data.assignedMembersCount", is(1)))
+                .andExpect(jsonPath("$.data.assignedMembers", is(1)));
+
+        // Filter: status=ALL works (previously returned 0!)
+        // Seeded 3 + Priya + Neha = 5 total (4 TRAINER, 1 STAFF)
+        mockMvc.perform(get("/api/v1/trainers")
+                        .param("status", "ALL")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(5)));
+
+        mockMvc.perform(get("/api/v1/trainers")
+                        .param("staffType", "STAFF")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(1)))
+                .andExpect(jsonPath("$.data.content[0].fullName", is("Neha Desk")));
+
+        mockMvc.perform(get("/api/v1/trainers")
+                        .param("staffType", "TRAINER")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements", is(4)));
+
+        // Stats: 5 total, 4 trainers, 1 staff, 1 trainee mentored, avgExp = (3+4+5+2+6)/5 = 4.0
+        mockMvc.perform(get("/api/v1/trainers/stats")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalTrainers", is(5)))
+                .andExpect(jsonPath("$.data.trainersCount", is(4)))
+                .andExpect(jsonPath("$.data.staffCount", is(1)))
+                .andExpect(jsonPath("$.data.totalTraineesMentored", is(1)))
+                .andExpect(jsonPath("$.data.activeTrainers", is(4)))
+                .andExpect(jsonPath("$.data.inactiveTrainers", is(1)))
+                .andExpect(jsonPath("$.data.averageExperienceYears", closeTo(4.0, 0.01)));
+
+        // Export CSV with staffType filter
+        mockMvc.perform(get("/api/v1/trainers/export")
+                        .param("staffType", "STAFF")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", containsString("text/csv")))
+                .andExpect(content().string(containsString("Trainer ID,Full Name,Category")))
+                .andExpect(content().string(containsString("Neha Desk")))
+                .andExpect(content().string(containsString("STAFF")));
+
+        // Second account isolation: sees 0 of owner's trainers and gets 403 on Priya
+        RegisterRequest regB = new RegisterRequest();
+        regB.setEmail("owner.b@gymos.com");
+        regB.setPassword("OwnerB@12345");
+        regB.setPasswordConfirm("OwnerB@12345");
+        regB.setFirstName("Rohan");
+        regB.setLastName("Verma");
+        mockMvc.perform(post("/api/v1/auth/register/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(regB)))
+                .andExpect(status().isCreated());
+        User userB = userRepository.findByEmail("owner.b@gymos.com").orElseThrow();
+        userB.setEmailVerified(true);
+        userB.setStaff(true);
+        userRepository.save(userB);
+
+        MvcResult loginB = mockMvc.perform(post("/api/v1/auth/login/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest("owner.b@gymos.com", "OwnerB@12345"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String tokenB = objectMapper.readTree(loginB.getResponse().getContentAsString()).path("data").path("access").asText();
+
+        mockMvc.perform(get("/api/v1/trainers/" + priyaId)
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/trainers/export")
+                        .param("staffType", "STAFF")
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Neha Desk"))));
+
+        // Account B cannot assign Account A's trainer to Account B's member -> 403 Forbidden
+        Member memberB = new Member();
+        memberB.setUser(userB);
+        memberB.setMemberCode("PF-902");
+        memberB.setFirstName("Rhea");
+        memberB.setLastName("Sen");
+        memberB.setEmail("rhea.b@gym.com");
+        memberB.setPhone("9811122244");
+        memberB.setGender(Gender.FEMALE);
+        memberB.setStatus(MemberStatus.ACTIVE);
+        memberB = memberRepository.save(memberB);
+
+        mockMvc.perform(put("/api/v1/members/" + memberB.getId() + "/assign-trainer")
+                        .header("Authorization", "Bearer " + tokenB)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("trainerId", priya.getId().toString()))))
+                .andExpect(status().isForbidden());
+
+        // Deleting Priya safely detaches assigned member instead of failing FK constraint
+        mockMvc.perform(delete("/api/v1/trainers/" + priyaId)
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/members/" + savedMember.getId())
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.trainer", is(org.hamcrest.Matchers.nullValue())));
     }
 }

@@ -7,7 +7,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -56,6 +58,7 @@ public class TrainerController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String specialization,
+            @RequestParam(required = false) String staffType,
             @RequestParam(required = false) String tenantId,
             @RequestParam(required = false) String creatorEmail,
             @RequestParam(required = false) String gymId,
@@ -69,8 +72,23 @@ public class TrainerController {
                 : Sort.by(sortBy).ascending();
         Pageable pageable = PageRequest.of(page, size, sort);
 
-        Page<TrainerResponse> trainers = trainerService.getAllTrainers(search, status, specialization, pageable);
+        Page<TrainerResponse> trainers = trainerService.getAllTrainers(search, status, specialization, staffType, pageable);
         return ResponseEntity.ok(ApiResponse.success("Trainers retrieved successfully", trainers));
+    }
+
+    // 2b. Export Trainers CSV - Placed before /{id} to prevent UUID parse error
+    @GetMapping({"/export", "/export/"})
+    public ResponseEntity<byte[]> exportTrainersCsv(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String specialization,
+            @RequestParam(required = false) String staffType
+    ) {
+        byte[] csvBytes = trainerService.exportTrainersCsv(search, status, specialization, staffType);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"PrabhimFit_Trainers.csv\"")
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .body(csvBytes);
     }
 
     // 3. Trainer Stats - Placed before /{id} to prevent UUID parse error

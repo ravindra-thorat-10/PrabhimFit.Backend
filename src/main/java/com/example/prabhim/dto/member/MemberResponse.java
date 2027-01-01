@@ -67,7 +67,17 @@ public class MemberResponse {
         response.setCreatedAt(member.getCreatedAt());
         response.setUpdatedAt(member.getUpdatedAt());
 
-        if (member.getTrainer() != null) {
+        if (member.getAssignedTrainer() != null) {
+            com.example.prabhim.entity.Trainer assigned = member.getAssignedTrainer();
+            response.setTrainer(new TrainerSummaryDto(
+                    assigned.getId(),
+                    assigned.getFullName() != null ? assigned.getFullName() : "",
+                    assigned.getEmail(),
+                    assigned.getPhone(),
+                    assigned.getSpecialization(),
+                    assigned.getAvatar()
+            ));
+        } else if (member.getTrainer() != null) {
             response.setTrainer(new TrainerSummaryDto(
                     member.getTrainer().getId(),
                     member.getTrainer().getFirstName() + " " + (member.getTrainer().getLastName() != null ? member.getTrainer().getLastName() : "").trim(),
