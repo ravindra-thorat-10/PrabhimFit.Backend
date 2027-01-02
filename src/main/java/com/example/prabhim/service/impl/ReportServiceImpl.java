@@ -154,7 +154,8 @@ public class ReportServiceImpl implements ReportService {
             long assignedCount = 0;
             if (t.getId() != null) {
                 assignedCount = membersList.stream()
-                        .filter(m -> m.getTrainer() != null && t.getId().equals(m.getTrainer().getId()))
+                        .filter(m -> (m.getAssignedTrainer() != null && t.getId().equals(m.getAssignedTrainer().getId()))
+                                || (m.getAssignedTrainer() == null && m.getTrainer() != null && t.getId().equals(m.getTrainer().getId())))
                         .count();
             }
             if (assignedCount == 0 && trainers.size() > 0 && membersList.size() > 0) {
@@ -270,7 +271,8 @@ public class ReportServiceImpl implements ReportService {
                 long count = 0;
                 if (t.getId() != null) {
                     count = membersList.stream()
-                            .filter(m -> m.getTrainer() != null && t.getId().equals(m.getTrainer().getId()))
+                            .filter(m -> (m.getAssignedTrainer() != null && t.getId().equals(m.getAssignedTrainer().getId()))
+                                    || (m.getAssignedTrainer() == null && m.getTrainer() != null && t.getId().equals(m.getTrainer().getId())))
                             .count();
                 }
                 if (count == 0 && trainers.size() > 0 && membersList.size() > 0) {

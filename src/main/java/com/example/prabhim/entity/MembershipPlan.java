@@ -40,6 +40,9 @@ public class MembershipPlan {
     @Column(name = "duration_months", nullable = false)
     private Integer durationMonths = 1;
 
+    @Column(name = "plan_type")
+    private String planType = "MEMBERSHIP";
+
     @Column(columnDefinition = "TEXT")
     private String features;
 
@@ -85,6 +88,9 @@ public class MembershipPlan {
         }
         if (this.status == null) {
             this.status = "ACTIVE";
+        }
+        if (this.planType == null || this.planType.isBlank()) {
+            this.planType = "MEMBERSHIP";
         }
         if (this.durationMonths == null) {
             this.durationMonths = 1;
@@ -155,6 +161,14 @@ public class MembershipPlan {
     }
 
     public String getPlanType() {
+        return (planType != null && !planType.isBlank()) ? planType.trim().toUpperCase() : "MEMBERSHIP";
+    }
+
+    public void setPlanType(String planType) {
+        this.planType = planType;
+    }
+
+    public String getPlanTier() {
         if (durationMonths != null) {
             if (durationMonths >= 12) return "ELITE";
             if (durationMonths >= 6) return "PREMIUM";

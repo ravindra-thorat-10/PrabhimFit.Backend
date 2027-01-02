@@ -25,13 +25,20 @@ public class TrainerResponse {
     private LocalDate joiningDate;
     private String bio;
     private String avatar;
+    private String profileImage;
     private String status;
+    private String staffType;
+    private String emergencyContactName;
+    private String emergencyContactPhone;
+    private String emergencyContactRelation;
+    private EmergencyContactSummary emergencyContact;
     private long assignedClientsCount;
     private long assignedMembersCount;
     private long assignedMembers;
     private String name;
     private BigDecimal salary;
     private String availability;
+    private UUID userId;
     private String tenantId;
     private String creatorEmail;
     private String gymId;
@@ -66,10 +73,26 @@ public class TrainerResponse {
         resp.setJoiningDate(trainer.getJoiningDate());
         resp.setBio(trainer.getBio());
         resp.setAvatar(trainer.getAvatar());
+        resp.setProfileImage(trainer.getAvatar());
         resp.setStatus(trainer.getStatus());
+        String resolvedStaffType = (trainer.getStaffType() != null && !trainer.getStaffType().isBlank())
+                ? trainer.getStaffType().trim().toUpperCase()
+                : "TRAINER";
+        resp.setStaffType(resolvedStaffType);
+        String ecName = trainer.getEmergencyContactName() != null ? trainer.getEmergencyContactName() : "";
+        String ecPhone = trainer.getEmergencyContactPhone() != null ? trainer.getEmergencyContactPhone() : "";
+        String ecRel = trainer.getEmergencyContactRelation() != null ? trainer.getEmergencyContactRelation() : "";
+        resp.setEmergencyContactName(ecName);
+        resp.setEmergencyContactPhone(ecPhone);
+        resp.setEmergencyContactRelation(ecRel);
+        resp.setEmergencyContact(new EmergencyContactSummary(ecName, ecPhone, ecRel));
         resp.setAssignedClientsCount(assignedClientsCount);
         resp.setAssignedMembersCount(assignedClientsCount);
         resp.setAssignedMembers(assignedClientsCount);
+
+        if (trainer.getUser() != null) {
+            resp.setUserId(trainer.getUser().getId());
+        }
 
         String ownerEmail = trainer.getTenantId();
         if (ownerEmail == null || ownerEmail.isBlank()) {
@@ -306,5 +329,104 @@ public class TrainerResponse {
     @JsonProperty("_id")
     public String get_id() {
         return id != null ? id.toString() : null;
+    }
+
+    public String getProfileImage() {
+        return profileImage;
+    }
+
+    public void setProfileImage(String profileImage) {
+        this.profileImage = profileImage;
+    }
+
+    public String getStaffType() {
+        return staffType;
+    }
+
+    public String getRoleCategory() {
+        return staffType;
+    }
+
+    public void setStaffType(String staffType) {
+        this.staffType = staffType;
+    }
+
+    public String getEmergencyContactName() {
+        return emergencyContactName;
+    }
+
+    public void setEmergencyContactName(String emergencyContactName) {
+        this.emergencyContactName = emergencyContactName;
+    }
+
+    public String getEmergencyContactPhone() {
+        return emergencyContactPhone;
+    }
+
+    public void setEmergencyContactPhone(String emergencyContactPhone) {
+        this.emergencyContactPhone = emergencyContactPhone;
+    }
+
+    public String getEmergencyContactRelation() {
+        return emergencyContactRelation;
+    }
+
+    public void setEmergencyContactRelation(String emergencyContactRelation) {
+        this.emergencyContactRelation = emergencyContactRelation;
+    }
+
+    public EmergencyContactSummary getEmergencyContact() {
+        return emergencyContact;
+    }
+
+    public void setEmergencyContact(EmergencyContactSummary emergencyContact) {
+        this.emergencyContact = emergencyContact;
+    }
+
+    public UUID getUserId() {
+        return userId;
+    }
+
+    public void setUserId(UUID userId) {
+        this.userId = userId;
+    }
+
+    public static class EmergencyContactSummary {
+        private String name;
+        private String phone;
+        private String relation;
+
+        public EmergencyContactSummary() {
+        }
+
+        public EmergencyContactSummary(String name, String phone, String relation) {
+            this.name = name;
+            this.phone = phone;
+            this.relation = relation;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public String getPhone() {
+            return phone;
+        }
+
+        public void setPhone(String phone) {
+            this.phone = phone;
+        }
+
+        public String getRelation() {
+            return relation;
+        }
+
+        public void setRelation(String relation) {
+            this.relation = relation;
+        }
     }
 }

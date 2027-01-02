@@ -15,6 +15,15 @@ public interface TrainerService {
 
     Page<TrainerResponse> getAllTrainers(String search, String status, String specialization, Pageable pageable);
 
+    default Page<TrainerResponse> getAllTrainers(
+            String search, String status, String specialization, String staffType, Pageable pageable) {
+        return getAllTrainers(search, status, specialization, pageable);
+    }
+
+    default byte[] exportTrainersCsv(String search, String status, String specialization, String staffType) {
+        return new byte[0];
+    }
+
     List<TrainerResponse> getActiveTrainers();
 
     TrainerStatsResponse getTrainerStats();

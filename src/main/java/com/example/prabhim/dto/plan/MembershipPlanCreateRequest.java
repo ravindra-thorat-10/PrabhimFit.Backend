@@ -2,7 +2,9 @@ package com.example.prabhim.dto.plan;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.DecimalMin;
@@ -28,6 +30,9 @@ public class MembershipPlanCreateRequest {
 
     private String features;
     private List<String> featuresList;
+
+    @JsonAlias({"category"})
+    private String planType;
 
     private String status = "ACTIVE";
 
@@ -62,6 +67,17 @@ public class MembershipPlanCreateRequest {
             return String.join(", ", featuresList);
         }
         return null;
+    }
+
+    public String resolvePlanType() {
+        if (planType == null || planType.trim().isEmpty()) {
+            return "MEMBERSHIP";
+        }
+        String norm = planType.trim().toUpperCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
+        if ("PERSONAL_TRAINING".equals(norm) || "PT".equals(norm) || "PERSONALTRAINING".equals(norm)) {
+            return "PERSONAL_TRAINING";
+        }
+        return "MEMBERSHIP";
     }
 
     public String getName() {
@@ -150,5 +166,13 @@ public class MembershipPlanCreateRequest {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getPlanType() {
+        return planType;
+    }
+
+    public void setPlanType(String planType) {
+        this.planType = planType;
     }
 }

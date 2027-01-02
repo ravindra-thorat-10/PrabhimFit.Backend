@@ -446,7 +446,15 @@ public class ProfileServiceImpl implements ProfileService {
                 }
 
                 // Trainer info
-                if (member.getTrainer() != null) {
+                if (member.getAssignedTrainer() != null) {
+                    Map<String, Object> trainerMap = new LinkedHashMap<>();
+                    trainerMap.put("id", member.getAssignedTrainer().getId());
+                    trainerMap.put("name", member.getAssignedTrainer().getFullName());
+                    trainerMap.put("email", member.getAssignedTrainer().getEmail());
+                    trainerMap.put("phone", member.getAssignedTrainer().getPhone());
+                    trainerMap.put("avatar", member.getAssignedTrainer().getAvatar());
+                    memberProfile.put("assignedTrainer", trainerMap);
+                } else if (member.getTrainer() != null) {
                     Map<String, Object> trainerMap = new LinkedHashMap<>();
                     trainerMap.put("id", member.getTrainer().getId());
                     trainerMap.put("name", member.getTrainer().getFullName());

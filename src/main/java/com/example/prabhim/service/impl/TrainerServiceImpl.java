@@ -1,9 +1,15 @@
 package com.example.prabhim.service.impl;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -20,6 +26,7 @@ import com.example.prabhim.dto.trainer.TrainerStatsResponse;
 import com.example.prabhim.dto.trainer.TrainerUpdateRequest;
 import com.example.prabhim.entity.Attendance;
 import com.example.prabhim.entity.DietPlan;
+import com.example.prabhim.entity.Member;
 import com.example.prabhim.entity.Trainer;
 import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.WorkoutRoutine;
@@ -134,6 +141,12 @@ public class TrainerServiceImpl implements TrainerService {
 
     @Override
     public Page<TrainerResponse> getAllTrainers(String search, String status, String specialization, Pageable pageable) {
+        return getAllTrainers(search, status, specialization, null, pageable);
+    }
+
+    @Override
+    public Page<TrainerResponse> getAllTrainers(
+            String search, String status, String specialization, String staffType, Pageable pageable) {
         User currentUser = tenantContext.requireCurrentUser();
         seedDefaultTrainersForUser(currentUser);
 
@@ -146,9 +159,48 @@ public class TrainerServiceImpl implements TrainerService {
             );
         }
 
-        Page<Trainer> page = trainerRepository.searchTrainersByUserId(
-                currentUser.getId(), search, status, specialization, effectivePageable);
+        Page<Trainer> page = trainerRepository.searchTrainersByUserIdAndStaffType(
+                currentUser.getId(), search, status, specialization, staffType, effectivePageable);
         return page.map(t -> mapToResponse(t, currentUser.getId()));
+    }
+
+    @Override
+    public byte[] exportTrainersCsv(String search, String status, String specialization, String staffType) {
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultTrainersForUser(currentUser);
+        UUID userId = currentUser.getId();
+
+        List<Trainer> rows = trainerRepository.findTrainersForExportByUserId(
+                userId, search, status, specialization, staffType);
+
+        StringBuilder csv = new StringBuilder();
+        csv.append("Trainer ID,Full Name,Category,Email,Phone,Specialization,Experience,Assigned Trainees,Shift,Monthly Salary,Joining Date,Emergency Contact Name,Emergency Contact Phone,Emergency Relationship,Status\n");
+        for (Trainer t : rows) {
+            long assigned = 0;
+            try {
+                assigned = memberRepository.countByUserIdAndTrainerId(userId, t.getId());
+            } catch (Exception ignored) {
+            }
+            String category = (t.getStaffType() != null && !t.getStaffType().isBlank())
+                    ? t.getStaffType().trim().toUpperCase(Locale.ROOT)
+                    : "TRAINER";
+            csv.append(escapeCsv(t.getTrainerCode())).append(",")
+                    .append(escapeCsv(t.getFullName())).append(",")
+                    .append(escapeCsv(category)).append(",")
+                    .append(escapeCsv(t.getEmail())).append(",")
+                    .append(escapeCsv(t.getPhone())).append(",")
+                    .append(escapeCsv(t.getSpecialization())).append(",")
+                    .append(escapeCsv(t.getExperience())).append(",")
+                    .append(assigned).append(",")
+                    .append(escapeCsv(t.getShift())).append(",")
+                    .append(t.getMonthlySalary() != null ? t.getMonthlySalary().toPlainString() : "0").append(",")
+                    .append(t.getJoiningDate() != null ? t.getJoiningDate().toString() : "").append(",")
+                    .append(escapeCsv(t.getEmergencyContactName())).append(",")
+                    .append(escapeCsv(t.getEmergencyContactPhone())).append(",")
+                    .append(escapeCsv(t.getEmergencyContactRelation())).append(",")
+                    .append(escapeCsv(t.getStatus())).append("\n");
+        }
+        return csv.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     @Override
@@ -168,6 +220,14 @@ public class TrainerServiceImpl implements TrainerService {
 
         TrainerStatsResponse stats = new TrainerStatsResponse();
         stats.setTotalTrainers(trainerRepository.countByUserId(userId));
+        stats.setTrainersCount(trainerRepository.countByUserIdAndStaffType(userId, "TRAINER"));
+        stats.setStaffCount(trainerRepository.countByUserIdAndStaffType(userId, "STAFF"));
+        long mentored = 0;
+        try {
+            mentored = memberRepository.countByUserIdAndTrainerIsNotNull(userId);
+        } catch (Exception ignored) {
+        }
+        stats.setTotalTraineesMentored(mentored);
         stats.setActiveTrainers(trainerRepository.countByUserIdAndStatusIgnoreCase(userId, "ACTIVE"));
         stats.setOnLeaveTrainers(trainerRepository.countByUserIdAndStatusIgnoreCase(userId, "ON_LEAVE"));
         stats.setInactiveTrainers(trainerRepository.countByUserIdAndStatusIgnoreCase(userId, "INACTIVE"));
@@ -177,8 +237,48 @@ public class TrainerServiceImpl implements TrainerService {
             payroll = trainerRepository.sumTotalMonthlyPayrollByUserId(userId);
         }
         stats.setTotalMonthlyPayroll(payroll != null ? payroll : BigDecimal.ZERO);
-        stats.setAverageExperienceYears(4.0);
-        stats.setMostPopularSpecialization("Strength & Conditioning");
+
+        List<Trainer> userTrainers = trainerRepository.findByUserId(userId);
+        Pattern expPattern = Pattern.compile("(\\d+(?:\\.\\d+)?)");
+        double expSum = 0.0;
+        int expCount = 0;
+        Map<String, Integer> specCounts = new HashMap<>();
+        Map<String, String> specDisplay = new HashMap<>();
+
+        for (Trainer t : userTrainers) {
+            if (t.getExperience() != null && !t.getExperience().isBlank()) {
+                Matcher m = expPattern.matcher(t.getExperience());
+                if (m.find()) {
+                    try {
+                        double yrs = Double.parseDouble(m.group(1));
+                        if (yrs >= 0) {
+                            expSum += yrs;
+                            expCount++;
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            if (t.getSpecialization() != null && !t.getSpecialization().isBlank()) {
+                for (String part : t.getSpecialization().split(",")) {
+                    String trimmed = part.trim();
+                    if (!trimmed.isEmpty()) {
+                        String key = trimmed.toLowerCase(Locale.ROOT);
+                        specCounts.merge(key, 1, Integer::sum);
+                        specDisplay.putIfAbsent(key, trimmed);
+                    }
+                }
+            }
+        }
+
+        double avgExp = expCount > 0 ? Math.round((expSum / expCount) * 10.0) / 10.0 : 0.0;
+        stats.setAverageExperienceYears(avgExp);
+
+        String topSpec = specCounts.entrySet().stream()
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(Map.Entry::getKey))
+                .map(e -> specDisplay.getOrDefault(e.getKey(), e.getKey()))
+                .orElse("");
+        stats.setMostPopularSpecialization(topSpec);
         return stats;
     }
 
@@ -208,7 +308,16 @@ public class TrainerServiceImpl implements TrainerService {
             throw new TrainerAlreadyExistsException("Trainer with email '" + email + "' already exists");
         }
 
-        String code = generateNextTrainerCode(currentUser.getId());
+        String requestedCode = request.getTrainerCode() != null ? request.getTrainerCode().trim() : null;
+        String code;
+        if (requestedCode != null && !requestedCode.isEmpty()) {
+            if (trainerRepository.findFirstByUserIdAndTrainerCodeIgnoreCase(currentUser.getId(), requestedCode).isPresent()) {
+                throw new TrainerAlreadyExistsException("Trainer with code '" + requestedCode + "' already exists");
+            }
+            code = requestedCode.toUpperCase(Locale.ROOT);
+        } else {
+            code = generateNextTrainerCode(currentUser.getId());
+        }
 
         Trainer trainer = new Trainer();
         trainer.setUser(currentUser);
@@ -223,8 +332,13 @@ public class TrainerServiceImpl implements TrainerService {
         trainer.setJoiningDate(request.resolveJoiningDate());
         trainer.setBio(request.resolveBio());
         trainer.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "ACTIVE");
-        trainer.setAvatar(request.getAvatar() != null && !request.getAvatar().trim().isEmpty()
-                ? request.getAvatar().trim()
+        trainer.setStaffType(request.resolveStaffType());
+        trainer.setEmergencyContactName(request.resolveEmergencyContactName());
+        trainer.setEmergencyContactPhone(request.resolveEmergencyContactPhone());
+        trainer.setEmergencyContactRelation(request.resolveEmergencyContactRelation());
+        String resolvedAvatar = request.resolveAvatar();
+        trainer.setAvatar(resolvedAvatar != null
+                ? resolvedAvatar
                 : "https://images.unsplash.com/photo-1568602471122-7832951cc4c5?w=150&auto=format&fit=crop&q=80");
 
         Trainer saved = trainerRepository.save(trainer);
@@ -276,12 +390,38 @@ public class TrainerServiceImpl implements TrainerService {
             trainer.setBio(request.resolveBio());
         }
 
+        String requestedCode = request.getTrainerCode() != null ? request.getTrainerCode().trim() : null;
+        if (requestedCode != null && !requestedCode.isEmpty() && !requestedCode.equalsIgnoreCase(trainer.getTrainerCode())) {
+            if (trainerRepository.findFirstByUserIdAndTrainerCodeIgnoreCase(currentUser.getId(), requestedCode).isPresent()) {
+                throw new TrainerAlreadyExistsException("Trainer with code '" + requestedCode + "' already exists");
+            }
+            trainer.setTrainerCode(requestedCode.toUpperCase(Locale.ROOT));
+        }
+
         if (request.getStatus() != null && !request.getStatus().trim().isEmpty()) {
             trainer.setStatus(request.getStatus().trim().toUpperCase());
         }
 
-        if (request.getAvatar() != null && !request.getAvatar().trim().isEmpty()) {
-            trainer.setAvatar(request.getAvatar().trim());
+        String updatedStaffType = request.resolveStaffType();
+        if (updatedStaffType != null) {
+            trainer.setStaffType(updatedStaffType);
+        }
+
+        if (request.getEmergencyContactName() != null) {
+            trainer.setEmergencyContactName(request.getEmergencyContactName().trim());
+        }
+
+        if (request.getEmergencyContactPhone() != null) {
+            trainer.setEmergencyContactPhone(request.getEmergencyContactPhone().trim());
+        }
+
+        if (request.getEmergencyContactRelation() != null) {
+            trainer.setEmergencyContactRelation(request.getEmergencyContactRelation().trim());
+        }
+
+        String updatedAvatar = request.resolveAvatar();
+        if (updatedAvatar != null) {
+            trainer.setAvatar(updatedAvatar);
         }
 
         Trainer updated = trainerRepository.save(trainer);
@@ -307,6 +447,11 @@ public class TrainerServiceImpl implements TrainerService {
         if (!linkedAttendances.isEmpty()) {
             linkedAttendances.forEach(att -> att.setTrainer(null));
             attendanceRepository.saveAll(linkedAttendances);
+        }
+        List<Member> linkedMembers = memberRepository.findByAssignedTrainerId(id);
+        if (!linkedMembers.isEmpty()) {
+            linkedMembers.forEach(m -> m.setAssignedTrainer(null));
+            memberRepository.saveAll(linkedMembers);
         }
         trainerRepository.delete(trainer);
     }
@@ -336,5 +481,13 @@ public class TrainerServiceImpl implements TrainerService {
         } catch (Exception ignored) {
         }
         return TrainerResponse.fromEntity(trainer, clientCount);
+    }
+
+    private String escapeCsv(String val) {
+        if (val == null) return "";
+        if (val.contains(",") || val.contains("\"") || val.contains("\n") || val.contains("\r")) {
+            return "\"" + val.replace("\"", "\"\"") + "\"";
+        }
+        return val;
     }
 }

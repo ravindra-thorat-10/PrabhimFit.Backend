@@ -65,6 +65,18 @@ public class Trainer {
     @Column(nullable = false)
     private String status = "ACTIVE";
 
+    @Column(name = "staff_type")
+    private String staffType = "TRAINER";
+
+    @Column(name = "emergency_contact_name")
+    private String emergencyContactName;
+
+    @Column(name = "emergency_contact_phone")
+    private String emergencyContactPhone;
+
+    @Column(name = "emergency_contact_relation")
+    private String emergencyContactRelation;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
     @org.hibernate.annotations.OnDelete(action = org.hibernate.annotations.OnDeleteAction.CASCADE)
@@ -112,6 +124,9 @@ public class Trainer {
         }
         if (this.status == null) {
             this.status = "ACTIVE";
+        }
+        if (this.staffType == null || this.staffType.isBlank()) {
+            this.staffType = "TRAINER";
         }
         if (this.joiningDate == null) {
             this.joiningDate = LocalDate.now();
@@ -252,6 +267,38 @@ public class Trainer {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getStaffType() {
+        return staffType;
+    }
+
+    public void setStaffType(String staffType) {
+        this.staffType = staffType;
+    }
+
+    public String getEmergencyContactName() {
+        return emergencyContactName;
+    }
+
+    public void setEmergencyContactName(String emergencyContactName) {
+        this.emergencyContactName = emergencyContactName;
+    }
+
+    public String getEmergencyContactPhone() {
+        return emergencyContactPhone;
+    }
+
+    public void setEmergencyContactPhone(String emergencyContactPhone) {
+        this.emergencyContactPhone = emergencyContactPhone;
+    }
+
+    public String getEmergencyContactRelation() {
+        return emergencyContactRelation;
+    }
+
+    public void setEmergencyContactRelation(String emergencyContactRelation) {
+        this.emergencyContactRelation = emergencyContactRelation;
     }
 
     public User getUser() {
