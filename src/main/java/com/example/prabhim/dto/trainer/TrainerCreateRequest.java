@@ -3,8 +3,11 @@ package com.example.prabhim.dto.trainer;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import java.util.Map;
 
 import com.example.prabhim.dto.DtoParsingUtils;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -21,7 +24,15 @@ public class TrainerCreateRequest {
     private String last_name;
 
     private String avatar;
+    private String profileImage;
     private String trainerCode;
+
+    @JsonAlias({"roleCategory"})
+    private String staffType;
+
+    private String emergencyContactName;
+    private String emergencyContactPhone;
+    private String emergencyContactRelation;
 
     @Email(message = "Please provide a valid email address")
     private String email;
@@ -112,6 +123,39 @@ public class TrainerCreateRequest {
             return professionalBio.trim();
         }
         return null;
+    }
+
+    public String resolveStaffType() {
+        if (staffType == null || staffType.trim().isEmpty()) {
+            return "TRAINER";
+        }
+        String norm = staffType.trim().toUpperCase(Locale.ROOT);
+        return "STAFF".equals(norm) ? "STAFF" : "TRAINER";
+    }
+
+    public String resolveAvatar() {
+        if (avatar != null && !avatar.trim().isEmpty()) {
+            return avatar.trim();
+        }
+        if (profileImage != null && !profileImage.trim().isEmpty()) {
+            return profileImage.trim();
+        }
+        return null;
+    }
+
+    public String resolveEmergencyContactName() {
+        return emergencyContactName != null && !emergencyContactName.trim().isEmpty()
+                ? emergencyContactName.trim() : null;
+    }
+
+    public String resolveEmergencyContactPhone() {
+        return emergencyContactPhone != null && !emergencyContactPhone.trim().isEmpty()
+                ? emergencyContactPhone.trim() : null;
+    }
+
+    public String resolveEmergencyContactRelation() {
+        return emergencyContactRelation != null && !emergencyContactRelation.trim().isEmpty()
+                ? emergencyContactRelation.trim() : null;
     }
 
     public LocalDate resolveJoiningDate() {
@@ -324,6 +368,60 @@ public class TrainerCreateRequest {
 
     public void setAvatar(String avatar) {
         this.avatar = avatar;
+    }
+
+    public String getProfileImage() {
+        return profileImage;
+    }
+
+    public void setProfileImage(String profileImage) {
+        this.profileImage = profileImage;
+    }
+
+    public String getStaffType() {
+        return staffType;
+    }
+
+    public void setStaffType(String staffType) {
+        this.staffType = staffType;
+    }
+
+    public String getEmergencyContactName() {
+        return emergencyContactName;
+    }
+
+    public void setEmergencyContactName(String emergencyContactName) {
+        this.emergencyContactName = emergencyContactName;
+    }
+
+    public String getEmergencyContactPhone() {
+        return emergencyContactPhone;
+    }
+
+    public void setEmergencyContactPhone(String emergencyContactPhone) {
+        this.emergencyContactPhone = emergencyContactPhone;
+    }
+
+    public String getEmergencyContactRelation() {
+        return emergencyContactRelation;
+    }
+
+    public void setEmergencyContactRelation(String emergencyContactRelation) {
+        this.emergencyContactRelation = emergencyContactRelation;
+    }
+
+    public void setEmergencyContact(Object emergencyContact) {
+        if (emergencyContact instanceof Map<?, ?> map) {
+            if ((this.emergencyContactName == null || this.emergencyContactName.isBlank()) && map.get("name") != null) {
+                this.emergencyContactName = String.valueOf(map.get("name")).trim();
+            }
+            if ((this.emergencyContactPhone == null || this.emergencyContactPhone.isBlank()) && map.get("phone") != null) {
+                this.emergencyContactPhone = String.valueOf(map.get("phone")).trim();
+            }
+            if ((this.emergencyContactRelation == null || this.emergencyContactRelation.isBlank()) && map.get("relation") != null) {
+                this.emergencyContactRelation = String.valueOf(map.get("relation")).trim();
+            }
+        }
     }
 
     public String getTrainerCode() {

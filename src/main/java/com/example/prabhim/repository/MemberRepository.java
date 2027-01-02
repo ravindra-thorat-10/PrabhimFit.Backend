@@ -51,9 +51,14 @@ public interface MemberRepository extends JpaRepository<Member, UUID>, JpaSpecif
 
     long countByCreatedAtBetween(LocalDateTime startDateTime, LocalDateTime endDateTime);
 
-    @Query("SELECT COUNT(m) FROM Member m WHERE m.trainer.id = :trainerId")
+    List<Member> findByAssignedTrainerId(UUID trainerId);
+
+    @Query("SELECT COUNT(m) FROM Member m LEFT JOIN m.assignedTrainer at LEFT JOIN m.trainer ut WHERE at.id = :trainerId OR ut.id = :trainerId")
     long countByTrainerId(@Param("trainerId") UUID trainerId);
 
-    @Query("SELECT COUNT(m) FROM Member m WHERE m.user.id = :userId AND m.trainer.id = :trainerId")
+    @Query("SELECT COUNT(m) FROM Member m LEFT JOIN m.assignedTrainer at LEFT JOIN m.trainer ut WHERE m.user.id = :userId AND (at.id = :trainerId OR ut.id = :trainerId)")
     long countByUserIdAndTrainerId(@Param("userId") UUID userId, @Param("trainerId") UUID trainerId);
+
+    @Query("SELECT COUNT(m) FROM Member m WHERE m.user.id = :userId AND (m.assignedTrainer IS NOT NULL OR m.trainer IS NOT NULL)")
+    long countByUserIdAndTrainerIsNotNull(@Param("userId") UUID userId);
 }

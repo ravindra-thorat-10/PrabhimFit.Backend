@@ -41,6 +41,7 @@ import com.example.prabhim.entity.MemberActivityLog;
 import com.example.prabhim.entity.Membership;
 import com.example.prabhim.entity.MembershipPlan;
 import com.example.prabhim.entity.Payment;
+import com.example.prabhim.entity.Trainer;
 import com.example.prabhim.entity.User;
 import com.example.prabhim.entity.enums.Gender;
 import com.example.prabhim.entity.enums.MemberStatus;
@@ -149,8 +150,8 @@ public class MemberServiceImpl implements MemberService {
         member.setStatus(request.getStatus() != null ? request.getStatus() : MemberStatus.ACTIVE);
         member.setProfileImage(request.getProfileImage());
 
-        if (request.getTrainerId() != null && request.getTrainerId().equals(currentUser.getId())) {
-            member.setTrainer(currentUser);
+        if (request.getTrainerId() != null) {
+            applyTrainerAssignment(member, request.getTrainerId(), currentUser, false);
         }
 
         Member savedMember = memberRepository.save(member);
@@ -306,8 +307,8 @@ public class MemberServiceImpl implements MemberService {
             member.setProfileImage(request.getProfileImage());
         }
 
-        if (request.getTrainerId() != null && request.getTrainerId().equals(currentUser.getId())) {
-            member.setTrainer(currentUser);
+        if (request.getTrainerId() != null) {
+            applyTrainerAssignment(member, request.getTrainerId(), currentUser, false);
         }
 
         Member updated = memberRepository.save(member);
@@ -423,8 +424,8 @@ public class MemberServiceImpl implements MemberService {
         if (request.getProfileImage() != null) {
             member.setProfileImage(request.getProfileImage());
         }
-        if (request.getTrainerId() != null && request.getTrainerId().equals(currentUser.getId())) {
-            member.setTrainer(currentUser);
+        if (request.getTrainerId() != null) {
+            applyTrainerAssignment(member, request.getTrainerId(), currentUser, false);
         }
 
         Member updated = memberRepository.save(member);
@@ -542,7 +543,17 @@ public class MemberServiceImpl implements MemberService {
 
         // 4. Trainer Summary
         TrainerSummaryDto trainerSummary = null;
-        if (member.getTrainer() != null) {
+        if (member.getAssignedTrainer() != null) {
+            Trainer assigned = member.getAssignedTrainer();
+            trainerSummary = new TrainerSummaryDto(
+                    assigned.getId(),
+                    assigned.getFullName() != null ? assigned.getFullName() : "",
+                    assigned.getEmail(),
+                    assigned.getPhone(),
+                    assigned.getSpecialization(),
+                    assigned.getAvatar()
+            );
+        } else if (member.getTrainer() != null) {
             User trainer = member.getTrainer();
             trainerSummary = new TrainerSummaryDto(
                     trainer.getId(),
@@ -787,18 +798,22 @@ public class MemberServiceImpl implements MemberService {
         User currentUser = resolveCurrentUser(actorUserId);
         Member member = findOwnedMemberOrThrow(memberId, currentUser);
 
-        if (trainerId != null && trainerId.equals(currentUser.getId())) {
-            member.setTrainer(currentUser);
-        } else {
-            member.setTrainer(null);
-        }
+        applyTrainerAssignment(member, trainerId, currentUser, true);
 
         Member updated = memberRepository.save(member);
 
         String actorName = resolveActorName(actorUserId);
-        String trainerDesc = updated.getTrainer() != null
-                ? ("Assigned to coach " + updated.getTrainer().getFirstName() + " " + (updated.getTrainer().getLastName() != null ? updated.getTrainer().getLastName() : "").trim())
-                : "Unassigned from coach";
+        String trainerDesc;
+        if (updated.getAssignedTrainer() != null) {
+            trainerDesc = "Assigned to coach " + (updated.getAssignedTrainer().getFullName() != null
+                    ? updated.getAssignedTrainer().getFullName()
+                    : "Coach");
+        } else if (updated.getTrainer() != null) {
+            trainerDesc = "Assigned to coach " + updated.getTrainer().getFirstName() + " "
+                    + (updated.getTrainer().getLastName() != null ? updated.getTrainer().getLastName() : "").trim();
+        } else {
+            trainerDesc = "Unassigned from coach";
+        }
 
         MemberActivityLog activityLog = new MemberActivityLog(
                 updated,
@@ -845,9 +860,14 @@ public class MemberServiceImpl implements MemberService {
             String planName = latestMembership != null ? latestMembership.getPlanName() : "None";
             String planStart = latestMembership != null && latestMembership.getStartDate() != null ? latestMembership.getStartDate().toString() : "";
             String planEnd = latestMembership != null && latestMembership.getEndDate() != null ? latestMembership.getEndDate().toString() : "";
-            String trainer = m.getTrainer() != null
-                    ? (m.getTrainer().getFirstName() + " " + (m.getTrainer().getLastName() != null ? m.getTrainer().getLastName() : "")).trim()
-                    : "Unassigned";
+            String trainer;
+            if (m.getAssignedTrainer() != null) {
+                trainer = m.getAssignedTrainer().getFullName() != null ? m.getAssignedTrainer().getFullName() : "Unassigned";
+            } else if (m.getTrainer() != null) {
+                trainer = (m.getTrainer().getFirstName() + " " + (m.getTrainer().getLastName() != null ? m.getTrainer().getLastName() : "")).trim();
+            } else {
+                trainer = "Unassigned";
+            }
 
             csv.append(String.format("\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n",
                     m.getMemberCode(),
@@ -876,6 +896,38 @@ public class MemberServiceImpl implements MemberService {
             code = String.format("PF-%04d", count);
         }
         return code;
+    }
+
+    private void applyTrainerAssignment(Member member, UUID trainerId, User currentUser, boolean clearIfNullOrUnmatched) {
+        if (trainerId == null) {
+            if (clearIfNullOrUnmatched) {
+                member.setAssignedTrainer(null);
+                member.setTrainer(null);
+            }
+            return;
+        }
+        Trainer ownedTrainer = trainerRepository.findById(trainerId).orElse(null);
+        if (ownedTrainer != null) {
+            tenantContext.verifyOwnership(
+                    ownedTrainer.getUser(),
+                    ownedTrainer.getTenantId(),
+                    ownedTrainer.getCreatorEmail(),
+                    currentUser,
+                    "trainer"
+            );
+            member.setAssignedTrainer(ownedTrainer);
+            member.setTrainer(null);
+            return;
+        }
+        if (trainerId.equals(currentUser.getId())) {
+            member.setTrainer(currentUser);
+            member.setAssignedTrainer(null);
+            return;
+        }
+        if (clearIfNullOrUnmatched) {
+            member.setAssignedTrainer(null);
+            member.setTrainer(null);
+        }
     }
 
     private User resolveCurrentUser(UUID actorUserId) {

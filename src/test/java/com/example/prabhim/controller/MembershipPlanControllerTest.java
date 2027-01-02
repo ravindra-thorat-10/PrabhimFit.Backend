@@ -1,9 +1,12 @@
 package com.example.prabhim.controller;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.closeTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
@@ -288,5 +291,160 @@ class MembershipPlanControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].name", is("Basic Fitness")))
                 .andExpect(jsonPath("$.data[0].activeSubscriptions", is(2)));
+    }
+
+    @Test
+    @DisplayName("5. Plan Category (MEMBERSHIP vs PERSONAL_TRAINING), Filters, Stats, Delete Guard & Tenant Isolation")
+    void testPlanCategoryFiltersStatsDeleteGuardAndIsolation() throws Exception {
+        User owner = userRepository.findByEmail("admin@gymos.com").orElseThrow();
+
+        // Trigger auto-seed of 4 default MEMBERSHIP plans before adding custom PT plans
+        mockMvc.perform(get("/api/v1/memberships")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(4)));
+
+        // Create a Personal Training plan via /api/v1/memberships
+        Map<String, Object> ptPayload = new LinkedHashMap<>();
+        ptPayload.put("planType", "PERSONAL_TRAINING");
+        ptPayload.put("name", "1-on-1 Strength Coaching");
+        ptPayload.put("description", "Dedicated personal coach");
+        ptPayload.put("durationMonths", 3);
+        ptPayload.put("price", 9000);
+        ptPayload.put("features", List.of("12 PT Sessions", "Custom Diet"));
+        ptPayload.put("status", "ACTIVE");
+
+        MvcResult ptRes = mockMvc.perform(post("/api/v1/memberships/")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(ptPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.planType", is("PERSONAL_TRAINING")))
+                .andExpect(jsonPath("$.data.category", is("PERSONAL_TRAINING")))
+                .andExpect(jsonPath("$.data.planTier", is("STANDARD")))
+                .andExpect(jsonPath("$.data.planName", is("1-on-1 Strength Coaching")))
+                .andExpect(jsonPath("$.data.effectiveMonthlyPrice", closeTo(3000.0, 0.01)))
+                .andExpect(jsonPath("$.data.subscriberCount", is(0)))
+                .andExpect(jsonPath("$.data.userId", is(owner.getId().toString())))
+                .andReturn();
+        String ptId = objectMapper.readTree(ptRes.getResponse().getContentAsString()).path("data").path("id").asText();
+
+        // Create an INACTIVE plan using category=PT alias
+        Map<String, Object> ptInactive = new LinkedHashMap<>();
+        ptInactive.put("category", "PT");
+        ptInactive.put("name", "Paused Rehab Plan");
+        ptInactive.put("durationMonths", 1);
+        ptInactive.put("price", 5000);
+        ptInactive.put("status", "INACTIVE");
+
+        mockMvc.perform(post("/api/v1/memberships")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(ptInactive)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.planType", is("PERSONAL_TRAINING")))
+                .andExpect(jsonPath("$.data.status", is("INACTIVE")));
+
+        // Enroll 1 active member in Basic Fitness (seeded plan) -> blocks delete!
+        MemberCreateRequest m = new MemberCreateRequest();
+        m.setFirstName("Vihan");
+        m.setLastName("Malhotra");
+        m.setEmail("vihan.plan@test.com");
+        m.setPhone("9811122233");
+        m.setGender(Gender.MALE);
+        m.setPlanName("Basic Fitness");
+        m.setStatus(MemberStatus.ACTIVE);
+        mockMvc.perform(post("/api/v1/members")
+                        .header("Authorization", "Bearer " + authToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(m)))
+                .andExpect(status().isCreated());
+
+        // Filters: 4 seeded MEMBERSHIP + 2 PERSONAL_TRAINING = 6 total
+        mockMvc.perform(get("/api/v1/memberships")
+                        .param("planType", "ALL")
+                        .param("status", "ALL")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(6)));
+
+        mockMvc.perform(get("/api/v1/memberships")
+                        .param("planType", "PERSONAL_TRAINING")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)));
+
+        mockMvc.perform(get("/api/v1/memberships")
+                        .param("planType", "MEMBERSHIP")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(4)));
+
+        mockMvc.perform(get("/api/v1/memberships")
+                        .param("status", "INACTIVE")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)))
+                .andExpect(jsonPath("$.data[0].name", is("Paused Rehab Plan")));
+
+        mockMvc.perform(get("/api/v1/memberships")
+                        .param("search", "Strength Coaching")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(1)));
+
+        // Stats endpoint
+        mockMvc.perform(get("/api/v1/memberships/stats/")
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allPlansCount", is(6)))
+                .andExpect(jsonPath("$.data.membershipPlansCount", is(4)))
+                .andExpect(jsonPath("$.data.personalTrainingPlansCount", is(2)))
+                .andExpect(jsonPath("$.data.activePlansCount", is(5)))
+                .andExpect(jsonPath("$.data.inactivePlansCount", is(1)))
+                .andExpect(jsonPath("$.data.totalActiveSubscriptions", is(1)));
+
+        // Delete guard: Basic Fitness has 1 active subscriber -> 400 Bad Request
+        var basicPlan = membershipPlanRepository.findFirstByUserIdAndNameIgnoreCase(owner.getId(), "Basic Fitness").orElseThrow();
+        mockMvc.perform(delete("/api/v1/memberships/" + basicPlan.getId())
+                        .header("Authorization", "Bearer " + authToken))
+                .andExpect(status().isBadRequest());
+
+        // Strict multi-tenant isolation: Account B gets 403 on Account A's plan
+        RegisterRequest regB = new RegisterRequest();
+        regB.setEmail("owner.b@gymos.com");
+        regB.setPassword("OwnerB@12345");
+        regB.setPasswordConfirm("OwnerB@12345");
+        regB.setFirstName("Rohan");
+        regB.setLastName("Verma");
+        mockMvc.perform(post("/api/v1/auth/register/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(regB)))
+                .andExpect(status().isCreated());
+        User userB = userRepository.findByEmail("owner.b@gymos.com").orElseThrow();
+        userB.setEmailVerified(true);
+        userB.setStaff(true);
+        userRepository.save(userB);
+
+        MvcResult loginB = mockMvc.perform(post("/api/v1/auth/login/")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new LoginRequest("owner.b@gymos.com", "OwnerB@12345"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        String tokenB = objectMapper.readTree(loginB.getResponse().getContentAsString()).path("data").path("access").asText();
+
+        mockMvc.perform(get("/api/v1/memberships/" + ptId)
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/v1/memberships/" + ptId)
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/memberships")
+                        .param("planType", "PERSONAL_TRAINING")
+                        .header("Authorization", "Bearer " + tokenB))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(0)));
     }
 }

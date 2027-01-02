@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.prabhim.dto.plan.MembershipPlanCreateRequest;
 import com.example.prabhim.dto.plan.MembershipPlanResponse;
+import com.example.prabhim.dto.plan.MembershipPlanStatsResponse;
 import com.example.prabhim.dto.plan.MembershipPlanUpdateRequest;
 import com.example.prabhim.entity.MembershipPlan;
 import com.example.prabhim.entity.User;
@@ -105,12 +106,45 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
 
     @Override
     public List<MembershipPlanResponse> getAllPlans() {
+        return getAllPlans(null, null, null);
+    }
+
+    @Override
+    public List<MembershipPlanResponse> getAllPlans(String planType, String status, String search) {
         User currentUser = tenantContext.requireCurrentUser();
         seedDefaultPlansForUser(currentUser);
-        List<MembershipPlan> plans = membershipPlanRepository.findByUserIdOrderByPriceAsc(currentUser.getId());
+        String normalizedType = normalizePlanTypeFilter(planType);
+        List<MembershipPlan> plans = membershipPlanRepository.searchPlansByUserId(
+                currentUser.getId(), normalizedType, status, search);
         return plans.stream()
                 .map(p -> mapToResponse(p, currentUser.getId()))
                 .collect(Collectors.toList());
+    }
+
+    @Override
+    public MembershipPlanStatsResponse getPlanStats() {
+        User currentUser = tenantContext.requireCurrentUser();
+        seedDefaultPlansForUser(currentUser);
+        UUID userId = currentUser.getId();
+
+        long allCount = membershipPlanRepository.countByUserId(userId);
+        long membershipCount = membershipPlanRepository.countByUserIdAndPlanType(userId, "MEMBERSHIP");
+        long ptCount = membershipPlanRepository.countByUserIdAndPlanType(userId, "PERSONAL_TRAINING");
+        long activeCount = membershipPlanRepository.countByUserIdAndStatusIgnoreCase(userId, "ACTIVE");
+        long inactiveCount = membershipPlanRepository.countByUserIdAndStatusIgnoreCase(userId, "INACTIVE");
+
+        long totalActiveSubs = 0;
+        List<MembershipPlan> plans = membershipPlanRepository.findByUserIdOrderByPriceAsc(userId);
+        for (MembershipPlan p : plans) {
+            try {
+                totalActiveSubs += membershipRepository.countByMemberUserIdAndPlanNameIgnoreCaseAndStatus(
+                        userId, p.getName(), MembershipStatus.ACTIVE);
+            } catch (Exception ignored) {
+            }
+        }
+
+        return new MembershipPlanStatsResponse(
+                allCount, membershipCount, ptCount, activeCount, inactiveCount, totalActiveSubs);
     }
 
     @Override
@@ -146,6 +180,7 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
         plan.setDescription(request.resolveDescription());
         plan.setPrice(request.getPrice() != null ? request.getPrice() : BigDecimal.ZERO);
         plan.setDurationMonths(request.getDurationMonths() != null ? request.getDurationMonths() : 1);
+        plan.setPlanType(request.resolvePlanType());
         plan.setFeatures(request.resolveFeaturesString());
         plan.setStatus(request.getStatus() != null ? request.getStatus().toUpperCase() : "ACTIVE");
 
@@ -178,6 +213,11 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
             plan.setDurationMonths(request.getDurationMonths());
         }
 
+        String updatedPlanType = request.resolvePlanType();
+        if (updatedPlanType != null) {
+            plan.setPlanType(updatedPlanType);
+        }
+
         if (request.resolveFeaturesString() != null) {
             plan.setFeatures(request.resolveFeaturesString());
         }
@@ -194,7 +234,29 @@ public class MembershipPlanServiceImpl implements MembershipPlanService {
     public void deletePlan(UUID id) {
         User currentUser = tenantContext.requireCurrentUser();
         MembershipPlan plan = findOwnedPlanOrThrow(id, currentUser);
+        long activeCount = 0;
+        try {
+            activeCount = membershipRepository.countByMemberUserIdAndPlanNameIgnoreCaseAndStatus(
+                    currentUser.getId(), plan.getName(), MembershipStatus.ACTIVE);
+        } catch (Exception ignored) {
+        }
+        if (activeCount > 0) {
+            throw new IllegalArgumentException(
+                    "Cannot delete membership plan '" + plan.getName() + "' with " + activeCount
+                            + " active subscriber(s). Mark it INACTIVE instead.");
+        }
         membershipPlanRepository.delete(plan);
+    }
+
+    private String normalizePlanTypeFilter(String raw) {
+        if (raw == null || raw.trim().isEmpty() || "ALL".equalsIgnoreCase(raw.trim())) {
+            return null;
+        }
+        String norm = raw.trim().toUpperCase().replaceAll("[\\s-]+", "_");
+        if ("PT".equals(norm) || "PERSONALTRAINING".equals(norm) || "PERSONAL_TRAINING".equals(norm)) {
+            return "PERSONAL_TRAINING";
+        }
+        return norm;
     }
 
     private MembershipPlan findOwnedPlanOrThrow(UUID id, User currentUser) {

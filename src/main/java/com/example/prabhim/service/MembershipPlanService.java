@@ -5,11 +5,20 @@ import java.util.UUID;
 
 import com.example.prabhim.dto.plan.MembershipPlanCreateRequest;
 import com.example.prabhim.dto.plan.MembershipPlanResponse;
+import com.example.prabhim.dto.plan.MembershipPlanStatsResponse;
 import com.example.prabhim.dto.plan.MembershipPlanUpdateRequest;
 
 public interface MembershipPlanService {
 
     List<MembershipPlanResponse> getAllPlans();
+
+    default List<MembershipPlanResponse> getAllPlans(String planType, String status, String search) {
+        return getAllPlans();
+    }
+
+    default MembershipPlanStatsResponse getPlanStats() {
+        return new MembershipPlanStatsResponse();
+    }
 
     List<MembershipPlanResponse> getActivePlans();
 
